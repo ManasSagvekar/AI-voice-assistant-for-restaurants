@@ -1,4 +1,4 @@
-"""Local voice service for the Tazte table tablets.
+"""Local voice service for the Crisp table tablets.
 
 Speech-to-text: Whisper (github.com/openai/whisper). The Node server forwards each spoken turn here
 as raw 16 kHz mono 16-bit PCM and gets text back, so audio never leaves this machine and ffmpeg
@@ -78,7 +78,18 @@ except Exception as e:  # piper-tts missing or the voice couldn't load: speech-t
     print(f"[piper] text-to-speech off ({e})", flush=True)
 
 
+ALLOWED_HOSTS = {"127.0.0.1", "localhost", "[::1]", HOST}
+
+
 class Handler(BaseHTTPRequestHandler):
+    def _refused(self):
+        """Only the Node server on this computer calls this service: websites are turned away."""
+        host = (self.headers.get("Host") or "").rsplit(":", 1)[0].lower()
+        if host in ALLOWED_HOSTS and not self.headers.get("Origin"):
+            return False
+        self._send(403, {"error": "forbidden"})
+        return True
+
     def _send(self, status, body):
         data = json.dumps(body).encode()
         self.send_response(status)
@@ -88,12 +99,16 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(data)
 
     def do_GET(self):
+        if self._refused():
+            return
         if self.path == "/health":
             return self._send(200, {"ok": True, "model": MODEL, "device": device, "voice": PIPER_VOICE if voice else None,
                                     "languages": list(LANGUAGES) if MULTILINGUAL else ["en"]})
         self._send(404, {"error": "not found"})
 
     def do_POST(self):
+        if self._refused():
+            return
         url = urlparse(self.path)
         if url.path == "/speak":
             return self._speak()

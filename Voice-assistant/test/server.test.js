@@ -14,7 +14,7 @@ const PORT = 3921;
 const HTTPS_PORT = 3922;
 const PIN = '246810';
 const LAN_GUEST = '192.168.1.50';
-const directory = mkdtempSync(path.join(tmpdir(), 'tazte-server-test-'));
+const directory = mkdtempSync(path.join(tmpdir(), 'crisp-server-test-'));
 let server;
 
 before(async () => {
@@ -23,7 +23,7 @@ before(async () => {
   });
   let log = '';
   await new Promise((resolve, reject) => {
-    server.stdout.on('data', (d) => { log += d; if (/Tablets:|Flavoria is running/.test(log) && log.includes('Backups')) setTimeout(resolve, 400); });
+    server.stdout.on('data', (d) => { log += d; if (/Tablets:|Crisp is running/.test(log) && log.includes('Backups')) setTimeout(resolve, 400); });
     server.on('exit', (c) => reject(new Error(`server exited ${c}: ${log}`)));
   });
   server.removeAllListeners('exit');

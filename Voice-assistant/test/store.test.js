@@ -6,7 +6,7 @@ import test from 'node:test';
 import { createStore } from '../server/store.js';
 
 function withStore(run) {
-  const directory = mkdtempSync(path.join(tmpdir(), 'tazte-store-test-'));
+  const directory = mkdtempSync(path.join(tmpdir(), 'crisp-store-test-'));
   const store = createStore(path.join(directory, 'restaurant.db'));
   try {
     return run(store);
@@ -39,7 +39,7 @@ test('staff can manually change table occupancy', () => {
 });
 
 test('existing session-only occupancy is reconciled while unpaid orders stay occupied', () => {
-  const directory = mkdtempSync(path.join(tmpdir(), 'tazte-store-migration-test-'));
+  const directory = mkdtempSync(path.join(tmpdir(), 'crisp-store-migration-test-'));
   const file = path.join(directory, 'restaurant.db');
   let store = createStore(file);
   try {

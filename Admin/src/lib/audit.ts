@@ -7,11 +7,11 @@ import { supabaseAdmin } from './supabaseAdmin';
 import { UUID } from './types';
 
 export const ACTION_LABELS: Record<string, string> = {
-  sign_in: 'Signed in', sign_out: 'Signed out', two_step_enrolled: 'Set up 2-step sign-in', restaurant_created: 'Onboarded restaurant',
+  sign_in: 'Signed in', sign_in_failed: 'Failed sign-in', sign_out: 'Signed out', two_step_enrolled: 'Set up 2-step sign-in', restaurant_created: 'Onboarded restaurant',
   payment_paid: 'Marked paid', payment_unpaid: 'Marked unpaid', activated: 'Activated', suspended: 'Suspended', plan_extended: 'Extended plan',
   limit_changed: 'Changed voice limit', password_link_sent: 'Sent set-password link', password_set: 'Restaurant set its password', pin_changed: 'Issued new staff PIN',
   payment_link_sent: 'Sent payment link', reminders_sent: 'Sent plan-end reminders', alert_dismissed: 'Dismissed alert',
-  payment_received: 'Payment received', payment_halted: 'Subscription stopped', two_step_reset: 'Reset 2-step sign-in',
+  payment_received: 'Payment received', payment_halted: 'Subscription stopped', payment_held: 'Payment held for review', two_step_reset: 'Reset 2-step sign-in',
 };
 
 export async function audit(actor: string | null | undefined, action: string, { restaurantId, detail }: { restaurantId?: string; detail?: string } = {}) {

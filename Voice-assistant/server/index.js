@@ -1,11 +1,13 @@
-// Shared backend for the two Tazte apps: the customer tablet app (customer-app/, served at /table/:n)
+// Shared backend for the two Crisp apps: the customer tablet app (customer-app/, served at /table/:n)
 // and the staff dashboard (staff-app/, served at /restaurant). One process, one SQLite database, with live
 // updates pushed to both over Server-Sent Events.
 import http from 'node:http';
 import https from 'node:https';
 import { readFile, mkdir } from 'node:fs/promises';
-import { existsSync, mkdirSync } from 'node:fs';
-import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
+import { chmodSync, existsSync, mkdirSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { createHash, randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createStore } from './store.js';
@@ -14,7 +16,7 @@ import { createWhisper } from './whisper.js';
 import { createVoicebox } from './voicebox.js';
 import { createLicense } from './license.js';
 import { createBackups } from './backup.js';
-import { validateCall, CATEGORIES, ALLERGEN_KEYS, UNDO_MS, RATE_LIMIT, CURRENCIES, setMenuMeta, fmt, hasSizes, sizeId } from '../shared/engine.js';
+import { validateCall, CATEGORIES, ALLERGEN_KEYS, MODIFIERS, UNDO_MS, RATE_LIMIT, CURRENCIES, setMenuMeta, fmt, hasSizes, sizeId, modifierSettings, describeSplit } from '../shared/engine.js';
 import { createPhotos } from './photos.js';
 import { healthChecks } from './health.js';
 import { createTls, networkAddresses } from './tls.js';
@@ -25,10 +27,28 @@ try { process.loadEnvFile(path.join(ROOT, '.env')); } catch { /* no .env file; u
 const PORT = Number(process.env.PORT) || 3000;
 // Where people reach this server, if that differs from PORT (e.g. behind the root `npm run dev` proxy).
 const PUBLIC_URL = (process.env.PUBLIC_URL || `http://localhost:${PORT}`).replace(/\/+$/, '');
-const DB_FILE = process.env.DB_FILE || path.join(ROOT, 'data', 'flavoria.db');
+// data/crisp.db, or data/flavoria.db on computers set up before the app was named Crisp.
+const DB_FILE = process.env.DB_FILE || [path.join(ROOT, 'data', 'crisp.db'), path.join(ROOT, 'data', 'flavoria.db')].find(existsSync) || path.join(ROOT, 'data', 'crisp.db');
 const SESSION_TTL = 12 * 3600e3;
 
 await mkdir(path.dirname(DB_FILE), { recursive: true });
+// Orders, certificate keys and the licence token live in this folder. Folders under C:\ are open to
+// every account on a Windows computer by default, so this one is limited to this account and administrators.
+function lockFolder(dir) {
+  try {
+    if (process.platform !== 'win32') return chmodSync(dir, 0o700);
+    // Full paths: a different program with the same name can come first on the PATH (Git has its own whoami).
+    const tool = (name) => path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', name);
+    const acl = spawnSync(tool('icacls.exe'), [dir], { encoding: 'utf8' }).stdout || '';
+    if (!/Authenticated Users|BUILTIN\\Users|Everyone/i.test(acl)) return;
+    // The account's id, not its name: a name can match the computer's own name and lock this account out.
+    const sid = /S-1-[\d-]+/.exec(spawnSync(tool('whoami.exe'), ['/user', '/fo', 'csv', '/nh'], { encoding: 'utf8' }).stdout || '')?.[0];
+    if (!sid) return console.error('[security] Could not restrict the data folder: this account could not be identified.');
+    const done = spawnSync(tool('icacls.exe'), [dir, '/inheritance:r', '/grant:r', `*${sid}:(OI)(CI)F`, '*S-1-5-18:(OI)(CI)F', '*S-1-5-32-544:(OI)(CI)F', '/Q'], { encoding: 'utf8' });
+    if (done.status !== 0) console.error('[security] Could not restrict the data folder:', (done.stderr || done.stdout).trim());
+  } catch (e) { console.error('[security] Could not restrict the data folder:', e.message); }
+}
+lockFolder(path.dirname(DB_FILE));
 // DB_FILE holds this computer's link to its restaurant account (and, standalone, everything else).
 // Each linked restaurant keeps its menu, orders and tables in its own file under data/restaurants/,
 // so signing out of one restaurant and connecting another never mixes their data. `store` always
@@ -94,7 +114,9 @@ function useRestaurantData(id) {
     current.setting('license_access', '');
   } else current = deviceStore;
   currentRestaurant = id;
-  if (previous !== deviceStore) previous.db.close();
+  // Requests already running may still be using the previous file, so it closes once they've had
+  // time to finish (no request lasts longer than the server's 15-second limit).
+  if (previous !== deviceStore) setTimeout(() => previous.db.close(), 30000).unref();
   loadRestaurantSettings();
   assistant.reset();
   for (const map of [transcribeStamps, speakStamps, slowStamps, slowTickets]) map.clear();
@@ -106,7 +128,7 @@ function useRestaurantData(id) {
 // ---------- restaurant licence (admin app) ----------
 // Suspending, flagging or an unpaid plan closes every staff session and live screen at once.
 const license = createLicense(deviceStore, {
-  url: process.env.SUPABASE_URL, anonKey: process.env.SUPABASE_ANON_KEY, name: process.env.RESTAURANT_NAME || 'Restaurant',
+  url: process.env.SUPABASE_URL, anonKey: process.env.SUPABASE_ANON_KEY, name: process.env.RESTAURANT_NAME || 'Restaurant', adminUrl: process.env.ADMIN_URL,
   onRestaurant: (id) => useRestaurantData(id),
   onBlock: (s) => {
     store.dropAllSessions();
@@ -118,14 +140,19 @@ const license = createLicense(deviceStore, {
 const suspended = (res, s) => send(res, 403, { error: 'service_suspended', state: s.state });
 
 // ---------- staff PIN ----------
-// Licensed: the 6-digit PIN set in the admin app, checked by Supabase. Standalone: STAFF_PIN.
+// Licensed: the 6-digit PIN set in the admin app, checked by Supabase. Standalone: STAFF_PIN, or a
+// random PIN made on first start and shown once. There is no default PIN.
 const sha = (s) => createHash('sha256').update(String(s)).digest('hex');
-const staffPin = process.env.STAFF_PIN ?? '1801';
-let pinHash = sha(staffPin);
-store.setting('staff_pin_hash', pinHash);
-if (!license.licensed && !process.env.STAFF_PIN) {
-  console.log(`\n  Using default staff PIN: ${staffPin}  (set STAFF_PIN to choose your own)\n`);
+function standalonePin() {
+  if (process.env.STAFF_PIN) return sha(process.env.STAFF_PIN);
+  const saved = deviceStore.setting('staff_pin_hash');
+  if (saved && saved !== sha('1801')) return saved; // 1801 was the old built-in default
+  const pin = String(randomInt(100000, 1000000));
+  console.log(`\n  New staff PIN: ${pin}  (shown once. To choose your own, set STAFF_PIN)\n`);
+  return sha(pin);
 }
+const pinHash = license.licensed ? sha(randomBytes(32)) : standalonePin();
+if (!license.licensed) deviceStore.setting('staff_pin_hash', pinHash);
 const pinOk = (pin) => timingSafeEqual(Buffer.from(sha(pin), 'hex'), Buffer.from(pinHash, 'hex'));
 // The client's address. Behind the root `npm run dev` proxy every request arrives from 127.0.0.1, so
 // X-Forwarded-For is believed only from a loopback peer (anyone else could forge it).
@@ -136,23 +163,42 @@ const clientIp = (req) => {
   return forwarded ? String(forwarded).split(',').pop().trim() : peer;
 };
 const isThisComputer = (req) => LOOPBACK.test(clientIp(req));
-// At most `max` events per address per window. Old addresses are dropped so the map can't grow forever.
-function perAddress(max, windowMs = 60000) {
+// At most `max` events per key per window; returns the seconds to wait, or 0. Old keys are dropped so
+// the map can't grow forever.
+function limiter(max, windowMs = 60000) {
   const seen = new Map();
   return {
-    allow(req) {
-      const ip = clientIp(req), now = Date.now();
+    allow(key) {
+      const now = Date.now();
       if (seen.size > 5000) for (const [k, v] of seen) if (now - v[v.length - 1] > windowMs) seen.delete(k);
-      const recent = (seen.get(ip) || []).filter((t) => now - t < windowMs);
-      if (recent.length >= max) { seen.set(ip, recent); return Math.ceil((recent[0] + windowMs - now) / 1000); }
-      recent.push(now); seen.set(ip, recent);
+      const recent = (seen.get(key) || []).filter((t) => now - t < windowMs);
+      if (recent.length >= max) { seen.set(key, recent); return Math.ceil((recent[0] + windowMs - now) / 1000); }
+      recent.push(now); seen.set(key, recent);
       return 0;
     },
-    clear: (req) => seen.delete(clientIp(req)),
+    clear: (key) => seen.delete(key),
   };
 }
+function perAddress(max, windowMs) {
+  const l = limiter(max, windowMs);
+  return { allow: (req) => l.allow(clientIp(req)), clear: (req) => l.clear(clientIp(req)) };
+}
 const loginAttempts = perAddress(5);
-const allowAttempt = (req) => !loginAttempts.allow(req);
+// Wrong guesses from every address together, for an attacker who keeps changing address.
+const wrongGuesses = [];
+const MAX_WRONG_GUESSES = 30;
+const noteWrongGuess = () => { wrongGuesses.push(Date.now()); };
+function tooManyWrongGuesses() {
+  const cutoff = Date.now() - 60000;
+  while (wrongGuesses.length && wrongGuesses[0] < cutoff) wrongGuesses.shift();
+  return wrongGuesses.length >= MAX_WRONG_GUESSES;
+}
+const allowAttempt = (req) => !tooManyWrongGuesses() && !loginAttempts.allow(req);
+// What one table may do: a guest in normal use stays far below these.
+const tableWrites = limiter(180);
+const tableOrders = limiter(6);
+const tableCalls = limiter(10);
+const tooFast = (res, wait, message) => send(res, 429, { error: message, retryAfter: wait }, { 'Retry-After': String(wait) });
 // Counted voice requests per device, so one device (or one person on the network) can't spend the
 // restaurant's voice allowance. A tablet in normal use stays far below this.
 const voiceBudget = perAddress(40);
@@ -191,9 +237,13 @@ const tabletSettings = () => ({
 
 // ---------- live updates (SSE) ----------
 const clients = new Set();
-const tableSnapshot = (t) => ({ table: t, menu: store.menu(), meta: store.menuMeta(), cart: store.cart(t), note: store.note(t), orders: store.tableOrders(t), requests: store.requests(t), usage: assistant.usage(t), now: Date.now() });
+// Snapshots without the menu: it is the largest part and rarely changes, so each screen is sent it
+// on connecting and again only when it changes (see broadcast).
+const menuPart = () => ({ menu: store.menu(), meta: { ...store.menuMeta(), modifierList: modifierSettings() } });
+const tableSnapshot = (t) => ({ table: t, cart: store.cart(t), note: store.note(t), orders: store.tableOrders(t), requests: store.requests(t), usage: assistant.usage(t), now: Date.now() });
 const adminSnapshot = () => ({
-  tables: TABLES, menu: store.menu(), meta: store.menuMeta(), photosPending, claims: store.claims(), orders: store.recentOrders(), requests: store.requests(), security: store.security(),
+  tables: TABLES, photosPending, claims: store.claims(), orders: store.recentOrders(), requests: store.requests(), security: store.security(),
+  payments: store.payments(), cancelled: store.cancelledOrders(), unpaid: store.unpaidTotals(),
   occupancy: store.tableStatuses(TABLES), settings: tabletSettings(),
   allergenLog: store.allergenLog(), undoMs: UNDO_MS,
   carts: Object.fromEntries(TABLES.map((t) => [t, store.cart(t).reduce((s, l) => s + l.qty, 0)])), now: Date.now(),
@@ -205,6 +255,7 @@ function broadcast() {
     pending = null;
     let admin = null;
     const perTable = new Map();
+    const menuJson = JSON.stringify(menuPart());
     for (const c of clients) {
       if (c.role === 'table' && !TABLES.includes(c.table)) {
         c.res.end();
@@ -216,17 +267,32 @@ function broadcast() {
         if (!perTable.has(c.table)) perTable.set(c.table, JSON.stringify(tableSnapshot(c.table)));
         data = perTable.get(c.table);
       } else data = admin || (admin = JSON.stringify(adminSnapshot()));
+      // The menu goes along only to screens that don't have this version of it yet.
+      if (c.menuJson !== menuJson) { data = `${data.slice(0, -1)},${menuJson.slice(1)}`; c.menuJson = menuJson; }
       c.res.write(`event: snapshot\ndata: ${data}\n\n`);
     }
   }, 40);
 }
+// Live connections are limited per device and overall, so nobody can exhaust the server with them.
+const streamsFrom = new Map();
+const MAX_STREAMS_PER_DEVICE = 8;
+const MAX_STREAMS = 400;
 function openStream(req, res, client) {
+  const ip = clientIp(req);
+  const open = streamsFrom.get(ip) || 0;
+  if (clients.size >= MAX_STREAMS || (open >= MAX_STREAMS_PER_DEVICE && !isThisComputer(req))) return send(res, 429, { error: 'Too many live connections.' }, { 'Retry-After': '30' });
+  streamsFrom.set(ip, open + 1);
   res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', Connection: 'keep-alive', 'X-Accel-Buffering': 'no' });
-  res.write(`retry: 2000\nevent: snapshot\ndata: ${JSON.stringify(client.role === 'table' ? tableSnapshot(client.table) : adminSnapshot())}\n\n`);
-  const c = { res, ...client };
+  const menuJson = JSON.stringify(menuPart());
+  res.write(`retry: 2000\nevent: snapshot\ndata: ${JSON.stringify({ ...(client.role === 'table' ? tableSnapshot(client.table) : adminSnapshot()), ...JSON.parse(menuJson) })}\n\n`);
+  const c = { res, ...client, menuJson };
   clients.add(c);
   const ping = setInterval(() => res.write(': ping\n\n'), 25000);
-  req.on('close', () => { clearInterval(ping); clients.delete(c); });
+  req.on('close', () => {
+    clearInterval(ping); clients.delete(c);
+    const left = (streamsFrom.get(ip) || 1) - 1;
+    if (left > 0) streamsFrom.set(ip, left); else streamsFrom.delete(ip);
+  });
 }
 setInterval(() => clients.size && broadcast(), 30000); // keeps "x min ago" labels and rate-limit counters fresh
 
@@ -235,12 +301,13 @@ const SECURITY_HEADERS = {
   'X-Content-Type-Options': 'nosniff',
   'Referrer-Policy': 'same-origin',
   'X-Frame-Options': 'DENY',
-  'Content-Security-Policy': "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; img-src 'self' data: https://images.unsplash.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; connect-src 'self'; media-src 'self' blob:; frame-ancestors 'none'",
+  'Content-Security-Policy': "default-src 'self'; base-uri 'none'; form-action 'self'; object-src 'none'; script-src 'self' 'wasm-unsafe-eval'; img-src 'self' data: https://images.unsplash.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; connect-src 'self'; media-src 'self' blob:; frame-ancestors 'none'",
 };
 const send = (res, status, body, headers = {}) => {
   res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...SECURITY_HEADERS, ...headers });
   res.end(JSON.stringify(body));
 };
+const redirect = (res, status, location) => { res.writeHead(status, { Location: location, 'Cache-Control': 'no-store', ...SECURITY_HEADERS }); res.end(); };
 class HttpError extends Error { constructor(status, msg) { super(msg); this.status = status; } }
 const bad = (msg) => { throw new HttpError(400, msg); };
 
@@ -248,7 +315,10 @@ async function readJson(req) {
   if (!/^application\/json\b/.test(req.headers['content-type'] || '')) throw new HttpError(415, 'Send JSON.');
   let size = 0; const chunks = [];
   for await (const ch of req) { size += ch.length; if (size > 256 * 1024) throw new HttpError(413, 'Request too large.'); chunks.push(ch); }
-  try { return chunks.length ? JSON.parse(Buffer.concat(chunks).toString('utf8')) : {}; } catch { throw new HttpError(400, 'Invalid JSON.'); }
+  let body;
+  try { body = chunks.length ? JSON.parse(Buffer.concat(chunks).toString('utf8')) : {}; } catch { throw new HttpError(400, 'Invalid JSON.'); }
+  if (!body || typeof body !== 'object' || Array.isArray(body)) throw new HttpError(400, 'Send a JSON object.');
+  return body;
 }
 async function readAudio(req, maxBytes) {
   if (!/^application\/octet-stream\b/.test(req.headers['content-type'] || '')) throw new HttpError(415, 'Send 16 kHz mono 16-bit PCM.');
@@ -257,7 +327,8 @@ async function readAudio(req, maxBytes) {
   if (!size || size % 2) throw new HttpError(400, 'Empty or malformed recording.');
   return Buffer.concat(chunks);
 }
-const cookies = (req) => Object.fromEntries((req.headers.cookie || '').split(';').map((c) => c.trim().split('=')).filter((p) => p[0]).map(([k, ...v]) => [k, decodeURIComponent(v.join('='))]));
+const decoded = (v) => { try { return decodeURIComponent(v); } catch { return ''; } };
+const cookies = (req) => Object.fromEntries((req.headers.cookie || '').split(';').map((c) => c.trim().split('=')).filter((p) => p[0]).map(([k, ...v]) => [k, decoded(v.join('='))]));
 const isStaff = (req) => { const t = cookies(req).flv_staff; return !!t && store.hasSession(sha(t)); };
 const isSecure = (req) => !!req.socket.encrypted || (LOOPBACK.test(req.socket.remoteAddress || '') && req.headers['x-forwarded-proto'] === 'https');
 const secureCookie = (req) => (isSecure(req) ? '; Secure' : '');
@@ -275,6 +346,14 @@ const mayUseTable = (req, table) => {
   store.touchClaim(table);
   return true;
 };
+// Only addresses this server is really reached by. A website pointing its own name at this computer
+// (DNS rebinding) sends that name as the Host, and is refused here.
+const OWN_HOSTS = new Set(['localhost', '::1', os.hostname().toLowerCase(), new URL(PUBLIC_URL).hostname.toLowerCase(), ...(process.env.ALLOWED_HOSTS || '').split(',').map((h) => h.trim().toLowerCase()).filter(Boolean)]);
+const PRIVATE_IP = /^(127\.|10\.|192\.168\.|169\.254\.|172\.(1[6-9]|2\d|3[01])\.)(\d{1,3}\.)*\d{1,3}$/;
+function hostAllowed(req) {
+  const host = String(req.headers.host || '').toLowerCase().replace(/:\d+$/, '').replace(/^\[|\]$/g, '');
+  return OWN_HOSTS.has(host) || PRIVATE_IP.test(host) || host.endsWith('.local');
+}
 const sameOrigin = (req) => { try { return !req.headers.origin || new URL(req.headers.origin).host === req.headers.host; } catch { return false; } };
 
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon', '.avif': 'image/avif', '.jpg': 'image/jpeg', '.webp': 'image/webp', '.crt': 'application/x-x509-ca-cert',
@@ -286,7 +365,7 @@ const STAFF_PUBLIC = path.join(ROOT, 'staff-app', 'public');
 const ASSETS = path.join(ROOT, 'public', 'assets');
 async function serveFile(res, base, rel, cache = 'no-cache') {
   const file = path.join(base, rel);
-  if (!file.startsWith(base + path.sep)) return send(res, 404, { error: 'Not found' });
+  if (!file.startsWith(base + path.sep) || rel.includes(':')) return send(res, 404, { error: 'Not found' }); // ':' opens Windows file streams
   try {
     const body = await readFile(file);
     res.writeHead(200, { 'Content-Type': MIME[path.extname(file)] || 'application/octet-stream', 'Cache-Control': cache, ...SECURITY_HEADERS });
@@ -314,6 +393,25 @@ function billingDetails(body) {
     taxRate: percent(body.taxRate, 'Tax'), serviceRate: percent(body.serviceRate, 'Service charge'), taxIncluded: body.taxIncluded === true,
     taxLabel: text(body.taxLabel, 16) || 'Tax', address: text(body.address, 200), taxId: text(body.taxId, 40), footer: text(body.footer, 120),
   };
+}
+// How a table paid. The method is required by the dashboard; older screens that don't send one record 'other'.
+const PAY_METHODS = ['cash', 'card', 'upi', 'other'];
+function paymentDetails(body) {
+  const method = body.method === undefined ? 'other' : PAY_METHODS.includes(body.method) ? body.method : bad('Unknown payment method.');
+  const tip = body.tip === undefined || body.tip === null || body.tip === 0 ? 0
+    : typeof body.tip === 'number' && isFinite(body.tip) && body.tip > 0 && body.tip <= 100000 ? Math.round(body.tip * 100) / 100 : bad('Tip must be between 0 and 100,000.');
+  return { method, tip };
+}
+// The owner's modifier settings: { key: { on, price } } for any of the built-in modifiers.
+function modifierPatch(body) {
+  if (!body.modifiers || typeof body.modifiers !== 'object' || Array.isArray(body.modifiers)) bad('Send the modifier settings.');
+  const saved = { ...(store.menuMeta().modifiers || {}) };
+  for (const [key, v] of Object.entries(body.modifiers)) {
+    if (!Object.hasOwn(MODIFIERS, key) || !v || typeof v !== 'object') bad('Unknown modifier.');
+    const price = MODIFIERS[key].price > 0 ? (typeof v.price === 'number' && isFinite(v.price) && v.price >= 0 && v.price <= 100000 ? Math.round(v.price * 100) / 100 : bad('Price must be between 0 and 100,000.')) : 0;
+    saved[key] = { on: v.on === true, price };
+  }
+  return saved;
 }
 function itemPatch(body, itemId) {
   const p = {};
@@ -395,10 +493,11 @@ async function route(req, res) {
 
   // Everything except the setup page, which a tablet needs before it trusts the certificate.
   const setupPage = p === '/tablet-setup' || p === '/tablet-ca.crt';
-  if (httpsUp && !isSecure(req) && !isThisComputer(req) && !setupPage) {
+  if (tls && !isSecure(req) && !isThisComputer(req) && !setupPage) {
+    // Even while the secure port is down, nothing that could carry a PIN goes over plain HTTP.
     if (method !== 'GET' && method !== 'HEAD') return send(res, 426, { error: 'Please use the secure address of this restaurant.' });
     const host = (req.headers.host || '').replace(/:\d+$/, '');
-    if (/^[\w.-]+$/.test(host)) { res.writeHead(302, { Location: secureUrl(host, req.url), 'Cache-Control': 'no-store' }); return res.end(); }
+    if (httpsUp && /^[\w.-]+$/.test(host)) return redirect(res, 302, secureUrl(host, req.url));
   }
 
   // pages
@@ -415,15 +514,14 @@ async function route(req, res) {
     // Guests pick a table on the landing page, so one that is occupied or held by another device sends
     // them back. The device holding the table, and staff, can always open it.
     if (!holdsTable(req, table) && !isStaff(req) && (store.claimOf(table) || store.tableStatuses([table])[table])) {
-      res.writeHead(303, { Location: '/', 'Cache-Control': 'no-store' });
-      return res.end();
+      return redirect(res, 303, '/');
     }
     return serveFile(res, CUSTOMER_PUBLIC, 'table.html');
   }
   // One staff app, three views: the dashboard, a kitchen screen and a phone view for the floor.
   if (method === 'GET' && /^\/(restaurant|kitchen|floor)\/?$/.test(p)) return serveFile(res, STAFF_PUBLIC, 'admin.html');
   // The dashboard used to live at /admin; that name now belongs to the super-admin app.
-  if (method === 'GET' && (p === '/admin' || p === '/admin/')) { res.writeHead(302, { Location: '/restaurant' }); return res.end(); }
+  if (method === 'GET' && (p === '/admin' || p === '/admin/')) return redirect(res, 302, '/restaurant');
   // Vendored runtimes (React, ONNX wasm, the VAD model) only change on upgrade, so tablets may keep them a day.
   if (method === 'GET' && p.startsWith('/media/')) return serveFile(res, MEDIA_DIR, p.slice('/media/'.length), 'public, max-age=604800');
   if (method === 'GET' && p.startsWith('/assets/')) return serveFile(res, ASSETS, p.slice('/assets/'.length), p.startsWith('/assets/vendor/') ? 'public, max-age=86400' : 'public, max-age=300');
@@ -461,6 +559,7 @@ async function route(req, res) {
       loginAttempts.clear(req);
       return send(res, 200, { service: { state: s.state, active: s.active, linked: s.linked }, restaurant: s.name });
     } catch (e) {
+      if (e.status === 401) noteWrongGuess();
       if (e.userFacing) return send(res, e.status, { error: e.message });
       console.error('[license]', e.message);
       return send(res, 503, { error: e.status
@@ -469,25 +568,24 @@ async function route(req, res) {
     }
   }
 
-  // Sign this computer out of its restaurant, so another restaurant can connect. Signed-in staff may do
-  // it from the dashboard; from the sign-in screen it takes this restaurant's username and password.
+  // Sign this computer out of its restaurant, so another restaurant can connect. It always takes this
+  // restaurant's username and password: a staff PIN alone can't take the restaurant off this computer.
   if (p === '/api/admin/disconnect' && method === 'POST') {
     if (!license.licensed || !license.status().linked) return send(res, 409, { error: 'This system is not connected to a restaurant.' });
+    if (!allowAttempt(req)) return send(res, 429, { error: 'Too many attempts. Wait a minute and try again.' });
     const body = await readJson(req);
-    if (!isStaff(req)) {
-      if (!allowAttempt(req)) return send(res, 429, { error: 'Too many attempts. Wait a minute and try again.' });
-      if (typeof body.username !== 'string' || typeof body.password !== 'string' || !body.username || !body.password) bad("Enter this restaurant's username and password.");
-      try {
-        if (!(await license.isOwner(body.username.slice(0, 64), body.password.slice(0, 200)))) {
-          return send(res, 401, { error: `That is not the username and password for ${license.status().name}.` });
-        }
-      } catch (e) {
-        if (e.userFacing) return send(res, e.status, { error: e.message });
-        console.error('[license]', e.message);
-        return send(res, 503, { error: "Can't reach the licence server. Check the internet connection and try again." });
+    if (typeof body.username !== 'string' || typeof body.password !== 'string' || !body.username || !body.password) bad("Enter this restaurant's username and password.");
+    try {
+      if (!(await license.isOwner(body.username.slice(0, 64), body.password.slice(0, 200)))) {
+        noteWrongGuess();
+        return send(res, 401, { error: `That is not the username and password for ${license.status().name}.` });
       }
-      loginAttempts.clear(req);
+    } catch (e) {
+      if (e.userFacing) return send(res, e.status, { error: e.message });
+      console.error('[license]', e.message);
+      return send(res, 503, { error: "Can't reach the licence server. Check the internet connection and try again." });
     }
+    loginAttempts.clear(req);
     await license.signOut();
     return send(res, 200, { ok: true }, { 'Set-Cookie': 'flv_staff=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0' });
   }
@@ -521,8 +619,12 @@ async function route(req, res) {
       return send(res, 200, { ok: true }, fresh ? { 'Set-Cookie': `flv_table=${fresh}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${TABLE_TOKEN_TTL / 1000}${secureCookie(req)}` } : {});
     }
     if (!mayUseTable(req, table)) return send(res, 423, { error: 'table_held' });
+    if (method !== 'GET') {
+      const wait = tableWrites.allow(table);
+      if (wait) return tooFast(res, wait, 'Too many requests from this table. Please wait a moment.');
+    }
     if (method === 'GET' && sub === '/events') return openStream(req, res, { role: 'table', table });
-    if (method === 'GET' && sub === '') return send(res, 200, tableSnapshot(table));
+    if (method === 'GET' && sub === '') return send(res, 200, { ...tableSnapshot(table), ...menuPart() });
     if (method === 'POST' && sub === '/transcribe') {
       const now = Date.now();
       const recent = (transcribeStamps.get(table) || []).filter((t) => now - t < 60000);
@@ -570,6 +672,8 @@ async function route(req, res) {
       store.resetTable(table);
       assistant.forget(table);
     } else if (method === 'POST' && sub === '/orders') {
+      const wait = tableOrders.allow(table);
+      if (wait) return tooFast(res, wait, 'Too many orders from this table. Please wait a moment or ask your server.');
       const orderId = store.placeOrder(table);
       if (!orderId) return send(res, 409, { error: 'Your order is empty.' });
       assistant.forget(table);
@@ -579,12 +683,14 @@ async function route(req, res) {
       const out = store.cancelOrder(table, r[1], UNDO_MS);
       if (!out.ok) return send(res, 409, { error: out.reason === 'too_late' ? 'The kitchen has already started this order. Please ask your server.' : 'Order not found.' });
     } else if (method === 'POST' && sub === '/requests') {
+      const wait = tableCalls.allow(table);
+      if (wait) return tooFast(res, wait, 'Your server has been called. Please wait a moment before calling again.');
       if (body.type === 'server') store.addRequest(table, 'server', typeof body.reason === 'string' && body.reason.trim() ? body.reason.trim().slice(0, 120) : 'Call Server button');
       else if (body.type === 'bill') {
         const split = Number.isInteger(body.split) && body.split >= 1 && body.split <= 12 ? body.split : bad('Split must be 1-12.');
         const total = store.tableOrders(table).reduce((s, o) => s + o.total, 0);
         if (!total) return send(res, 409, { error: 'Send your order to the kitchen first, then request the bill.' });
-        store.addRequest(table, 'bill', `Bill ${fmt(total)}${split > 1 ? ` · split ${split} ways (${fmt(total / split)} each)` : ''}`, split);
+        store.addRequest(table, 'bill', `Bill ${fmt(total)}${split > 1 ? ` · split ${split} ways (${describeSplit(total, split, { each: true })})` : ''}`, split);
       } else bad('Unknown request type.');
     } else if (method === 'POST' && sub === '/speak') {
       // The assistant's voice, made on this computer: Voicebox when it runs, else Piper. The tablet plays the WAV.
@@ -634,7 +740,7 @@ async function route(req, res) {
       console.error('[license]', e.message);
       return send(res, 503, { error: "Can't reach the licence server. Check the internet connection and try again." });
     }
-    if (!ok) return send(res, 401, { error: 'That PIN is not correct.' });
+    if (!ok) { noteWrongGuess(); return send(res, 401, { error: 'That PIN is not correct.' }); }
     loginAttempts.clear(req);
     const token = randomBytes(32).toString('base64url');
     store.addSession(sha(token), SESSION_TTL);
@@ -659,7 +765,7 @@ async function route(req, res) {
       const sections = body.sections === undefined ? [] : Array.isArray(body.sections) && body.sections.length <= 40
         ? body.sections.map((sec) => ({ id: sec && /^sec-[a-z0-9-]{1,40}$/.test(sec.id) ? sec.id : bad('Unknown menu section.'), label: str(sec.label, 48, 'Section name') }))
         : bad('A menu can have up to 40 sections.');
-      if (body.currency !== undefined && !CURRENCIES[body.currency]) bad('Unknown currency.');
+      if (body.currency !== undefined && !(typeof body.currency === 'string' && Object.hasOwn(CURRENCIES, body.currency))) bad('Unknown currency.');
       if (body.photos !== undefined && !['web', 'none'].includes(body.photos)) bad('Choose whether to add dish photos.');
       const replace = body.replace === true;
       const kept = replace ? [] : store.menuMeta().sections.filter((sec) => !sections.some((n) => n.id === sec.id));
@@ -690,6 +796,7 @@ async function route(req, res) {
       if (typeof body.occupied !== 'boolean') bad('occupied must be a boolean.');
       store.setTableOccupied(r[1], body.occupied);
     } else if (method === 'POST' && (r = sub.match(/^\/tables\/(T\d{1,2})\/release$/))) {
+      if (!TABLES.includes(r[1])) return send(res, 404, { error: 'Unknown table.' });
       store.releaseTable(r[1]);
       for (const c of clients) if (c.role === 'table' && c.table === r[1]) { c.res.end(); clients.delete(c); }
     } else if (method === 'POST' && (r = sub.match(/^\/tables\/(T\d{1,2})\/bill$/))) {
@@ -697,6 +804,16 @@ async function route(req, res) {
       const bill = store.createBill(r[1], { restaurant: license.status().name });
       if (!bill) return send(res, 404, { error: 'This table has no orders to bill yet.' });
       return send(res, 200, bill);
+    } else if (method === 'POST' && (r = sub.match(/^\/tables\/(T\d{1,2})\/settle$/))) {
+      // Paid, with or without a bill request from the tablet.
+      if (!TABLES.includes(r[1])) return send(res, 404, { error: 'Unknown table.' });
+      const payment = store.settleTable(r[1], paymentDetails(body));
+      assistant.forget(r[1]);
+      broadcast();
+      return send(res, 200, { payment });
+    } else if (method === 'PATCH' && sub === '/settings/modifiers') {
+      store.setMenuMeta({ modifiers: modifierPatch(body) });
+      setMenuMeta(store.menuMeta());
     } else if (method === 'PATCH' && sub === '/settings/billing') {
       store.setMenuMeta({ billing: billingDetails(body) });
       setMenuMeta(store.menuMeta());
@@ -705,16 +822,20 @@ async function route(req, res) {
       if ('voicePrivacy' in body) store.setting('voice_privacy', ['standard', 'offline'].includes(body.voicePrivacy) ? body.voicePrivacy : bad('Unknown voice setting.'));
     } else if (method === 'PATCH' && sub === '/settings/table-count') {
       if (!Number.isInteger(body.count) || body.count < 1 || body.count > 99) bad('Table count must be an integer from 1 to 99.');
+      // Tables that would disappear must be empty first, or their unpaid orders couldn't be billed.
+      const busy = store.busyTables(TABLES.slice(body.count));
+      if (busy.length) return send(res, 409, { error: `Settle and release ${busy.map((t) => 'Table ' + t.slice(1)).join(', ')} before removing ${busy.length > 1 ? 'them' : 'it'}.`, busy });
       TABLE_COUNT = body.count;
       TABLES = tableList(TABLE_COUNT);
       store.setting('table_count', String(TABLE_COUNT));
       broadcast();
       return send(res, 200, { tables: TABLES });
     } else if (method === 'POST' && (r = sub.match(/^\/orders\/([\w-]+)\/advance$/))) {
-      if (!store.advanceOrder(r[1])) return send(res, 404, { error: 'Order not found.' });
+      const from = body.from === undefined ? null : ['received', 'kitchen'].includes(body.from) ? body.from : bad('Unknown order status.');
+      if (!store.advanceOrder(r[1], from)) return send(res, 404, { error: 'Order not found.' });
     } else if (method === 'POST' && (r = sub.match(/^\/requests\/([\w-]+)$/))) {
       if (!['acknowledged', 'done'].includes(body.status)) bad('Unknown status.');
-      if (!store.setRequestStatus(r[1], body.status)) return send(res, 404, { error: 'Request not found.' });
+      if (!store.setRequestStatus(r[1], body.status, paymentDetails(body))) return send(res, 404, { error: 'Request not found.' });
     } else return send(res, 404, { error: 'Not found' });
     broadcast();
     return send(res, 200, { ok: true });
@@ -723,18 +844,25 @@ async function route(req, res) {
 }
 
 const handler = async (req, res) => {
+  if (!hostAllowed(req)) return send(res, 403, { error: 'Unknown address.' });
+  // Browsers ignore HSTS on IP addresses; it applies when this restaurant has its own domain certificate.
+  if (req.socket.encrypted && tls && !tls.caCert) res.setHeader('Strict-Transport-Security', 'max-age=31536000');
   try { await route(req, res); } catch (e) {
     if (e instanceof HttpError) return send(res, e.status, { error: e.message });
     console.error(e);
     if (!res.headersSent) send(res, 500, { error: 'Something went wrong. Please try again.' });
   }
 };
-export const server = http.createServer(handler);
+// Slow connections are dropped, so a few idle sockets can't tie the server up. Live updates are unaffected.
+const LIMITS = { headersTimeout: 10000, requestTimeout: 15000, keepAliveTimeout: 5000, connectionsCheckingInterval: 3000 };
+export const server = http.createServer(LIMITS, handler);
+server.maxConnections = 2000;
 // Tablets on the network come in here. It listens on every interface even when HOST keeps plain HTTP
 // on this computer, and carries on without HTTPS if the port is taken.
 function startHttps() {
   if (!tls) return;
-  const secure = https.createServer({ key: tls.key, cert: tls.cert }, handler);
+  const secure = https.createServer({ key: tls.key, cert: tls.cert, ...LIMITS }, handler);
+  secure.maxConnections = 2000;
   secure.on('error', (e) => console.error(`  HTTPS:             not available on port ${HTTPS_PORT} (${e.code || e.message}). Tablets on the network can't use the microphone.`));
   secure.listen(HTTPS_PORT, () => {
     httpsUp = true;
@@ -747,7 +875,7 @@ function startHttps() {
 // HOST limits which network interface serves the app (all of them by default, for the tablets).
 server.listen(PORT, process.env.HOST || undefined, () => {
   license.start(); // opens the signed-in restaurant's data first, so the lines below describe it
-  console.log('Flavoria is running');
+  console.log('Crisp is running');
   console.log(`  Customer tablets:  ${PUBLIC_URL}/table/1 ... /table/${TABLE_COUNT}`);
   console.log(`  Restaurant staff:  ${PUBLIC_URL}/restaurant`);
   console.log(`  Database:          ${DB_FILE}`);

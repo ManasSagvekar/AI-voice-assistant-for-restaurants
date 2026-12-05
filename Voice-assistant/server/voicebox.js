@@ -10,7 +10,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 const LOCAL = process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local');
-export const DEFAULT_SERVER = path.join(LOCAL, 'voicebox-server', 'data', 'backends', 'cuda', 'voicebox-server-cuda.exe');
+const DEFAULT_SERVER = path.join(LOCAL, 'voicebox-server', 'data', 'backends', 'cuda', 'voicebox-server-cuda.exe');
 
 // "engine:voice" for a ready-made voice, or "qwen_voice_design" plus VOICEBOX_DESIGN for a described one.
 export function profileFor(env) {
@@ -82,18 +82,39 @@ export function createVoicebox(env = process.env) {
   // Loads the model before the first guest speaks, so their first reply isn't the slow one.
   const warm = () => speak('Welcome!').then(() => console.log(`[voicebox] Voice "${ready.voice}" is ready`)).catch((e) => console.log(`[voicebox] Warm-up failed: ${e.message}`));
 
+  // Voicebox has no check on which website calls it, so any page open on this computer can shut it down.
+  // If it stops for any reason it comes straight back, unless it keeps failing right after starting.
+  let quickFailures = 0;
+  let exitHooked = false;
+  async function launch() {
+    const port = new URL(url).port || '17493';
+    const dataDir = env.VOICEBOX_DATA_DIR || path.resolve(path.dirname(exe), '..', '..');
+    // A broken install must not stop the restaurant: spawn can throw or report the failure later.
+    try { child = spawn(exe, ['--host', '127.0.0.1', '--port', port, '--data-dir', dataDir], { stdio: 'ignore', windowsHide: true }); }
+    catch (e) { console.error(`[voicebox] Could not start: ${e.message}`); return; }
+    const started = Date.now();
+    child.on('error', (e) => { console.error(`[voicebox] Could not start: ${e.message}`); child = null; });
+    child.on('exit', (code) => {
+      if (!child) return;
+      console.log(`[voicebox] stopped (exit ${code}); tablets will use the next available voice`);
+      child = null; ready = null;
+      quickFailures = Date.now() - started < 60000 ? quickFailures + 1 : 0;
+      if (quickFailures < 5) setTimeout(launch, 3000).unref();
+    });
+    if (!exitHooked) {
+      exitHooked = true;
+      for (const sig of ['SIGINT', 'SIGTERM']) process.once(sig, () => { stop(); process.exit(0); });
+      process.once('exit', stop);
+    }
+    for (let i = 0; i < 180 && child && !(await check()); i++) await new Promise((r) => setTimeout(r, 1000));
+    if (ready) { console.log(`[voicebox] Using voice "${ready.voice}" on ${ready.engine}`); warm(); }
+  }
+
   async function start() {
     if (await check()) { console.log(`  Assistant voice:   Voicebox "${ready.voice}" on ${ready.engine} (already running)`); warm(); }
     else if (env.VOICEBOX_AUTOSTART !== '0' && existsSync(exe)) {
-      const port = new URL(url).port || '17493';
-      const dataDir = env.VOICEBOX_DATA_DIR || path.resolve(path.dirname(exe), '..', '..');
       console.log(`  Assistant voice:   starting Voicebox (${exe})`);
-      child = spawn(exe, ['--host', '127.0.0.1', '--port', port, '--data-dir', dataDir], { stdio: 'ignore', windowsHide: true });
-      child.on('exit', (code) => { if (child) console.log(`[voicebox] stopped (exit ${code}); tablets will use the next available voice`); child = null; ready = null; });
-      for (const sig of ['SIGINT', 'SIGTERM']) process.once(sig, () => { stop(); process.exit(0); });
-      process.once('exit', stop);
-      for (let i = 0; i < 180 && child && !(await check()); i++) await new Promise((r) => setTimeout(r, 1000));
-      if (ready) { console.log(`[voicebox] Using voice "${ready.voice}" on ${ready.engine}`); warm(); }
+      await launch();
     }
     // Re-check now and then so a Voicebox started or stopped later is noticed.
     setInterval(check, 30000).unref();

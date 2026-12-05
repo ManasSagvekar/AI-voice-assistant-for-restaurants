@@ -54,7 +54,23 @@ export function verifyWebhook(raw: string, signature: string | null): boolean {
   return expected.length === given.length && timingSafeEqual(expected, given);
 }
 
-type RazorpayEvent = { event?: string; payload?: Record<string, { entity?: { notes?: Record<string, unknown> } }> };
+type RazorpayEntity = { notes?: Record<string, unknown>; amount?: unknown; amount_paid?: unknown; currency?: unknown };
+type RazorpayEvent = { event?: string; payload?: Record<string, { entity?: RazorpayEntity }> };
+
+// A payment only counts if it is the full price of a known plan, in the right currency.
+function paymentProblem(body: RazorpayEvent, plan: Plan | null): string | null {
+  if (!plan) return 'it names no plan';
+  const expected = priceOf(plan);
+  if (!expected) return `${PRICE_ENV[plan]} is not set`;
+  const payment = body.payload?.payment?.entity;
+  const link = body.payload?.payment_link?.entity;
+  const paid = Number(payment?.amount ?? link?.amount_paid ?? link?.amount);
+  const currency = String(payment?.currency ?? link?.currency ?? '');
+  const wanted = process.env.BILLING_CURRENCY || 'INR';
+  if (currency !== wanted) return `it was in ${currency || 'an unknown currency'}, not ${wanted}`;
+  if (!Number.isFinite(paid) || paid < expected) return `${paid / 100} ${currency} was paid, and the ${planLabel(plan)} plan costs ${expected / 100} ${currency}`;
+  return null;
+}
 
 // Applies one verified webhook. Returns what happened, for the response body and the logs.
 export async function handlePaymentEvent(eventId: string | null, raw: string): Promise<string> {
@@ -74,12 +90,18 @@ export async function handlePaymentEvent(eventId: string | null, raw: string): P
   if (!r) return 'ignored: unknown restaurant';
 
   if (event === 'payment_link.paid' || event === 'subscription.charged') {
+    const problem = paymentProblem(body, plan);
+    if (problem) {
+      await db.from('admin_alerts').insert({ restaurant_id: restaurantId, kind: 'payment', message: `${r.name}: a Razorpay payment was not applied because ${problem}. Please check it in Razorpay.` });
+      await audit('Razorpay', 'payment_held', { restaurantId, detail: problem });
+      return `held: ${problem}`;
+    }
     // Paid first, then one more period: the service-lock trigger restores access by itself.
     await db.from('restaurants').update({ payment_status: 'paid', last_payment_at: new Date().toISOString() }).eq('id', restaurantId);
     const { error } = await db.rpc('extend_subscription', { p_restaurant_id: restaurantId, p_plan: plan });
     if (error) throw new Error(error.message);
-    await audit('Razorpay', 'payment_received', { restaurantId, detail: `${event}, ${plan ?? 'current'} plan` });
-    return `paid: ${r.name} extended by one ${plan ?? 'current'} period`;
+    await audit('Razorpay', 'payment_received', { restaurantId, detail: `${event}, ${plan} plan` });
+    return `paid: ${r.name} extended by one ${plan} period`;
   }
   if (event === 'subscription.halted') {
     await db.from('restaurants').update({ payment_status: 'unpaid' }).eq('id', restaurantId);

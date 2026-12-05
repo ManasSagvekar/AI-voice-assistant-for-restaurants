@@ -2,7 +2,8 @@
 #   pip install torch --index-url https://download.pytorch.org/whl/cu128
 # or for CPU only:
 #   pip install torch --index-url https://download.pytorch.org/whl/cpu
-openai-whisper @ git+https://github.com/openai/whisper.git
-numpy
+# Exact versions, so an install can't pick up a changed or tampered release.
+openai-whisper @ git+https://github.com/openai/whisper.git@86098128c0b4f24f0e2aa2994de830614b474227
+numpy==2.5.4
 # Piper text-to-speech with the "Amy" voice used by the Alice assistant; the voice downloads on first start
-piper-tts
+piper-tts==1.8.0

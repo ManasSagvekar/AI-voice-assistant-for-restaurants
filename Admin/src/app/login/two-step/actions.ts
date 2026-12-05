@@ -5,6 +5,7 @@ import { redirect } from 'next/navigation';
 import { audit } from '@/lib/audit';
 import { twoStepRequired } from '@/lib/auth';
 import { supabaseServer } from '@/lib/supabaseServer';
+import { tooMany } from '@/lib/throttle';
 
 export type EnrollResult = { factorId: string; qr: string; secret: string } | { error: string };
 
@@ -36,6 +37,7 @@ export async function verifyCode(_prev: string | null, form: FormData): Promise<
   const supabase = await supabaseServer();
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) redirect('/login');
+  if (tooMany(`two-step:${user.id}`, 5, 60_000)) return 'Too many tries. Please wait a minute and try again.';
   const { data: factors } = await supabase.auth.mfa.listFactors();
   const verified = factors?.totp.find((f) => f.status === 'verified');
   // Enrolling sends the new factor's id; once one is verified, only that one counts.

@@ -2,6 +2,7 @@
 // The admin check itself happens in requireAdmin() on every page and action.
 import { NextResponse, type NextRequest } from 'next/server';
 import { createServerClient } from '@supabase/ssr';
+import { sessionCookieOptions } from '@/lib/sessionCookies';
 
 export async function proxy(request: NextRequest) {
   // Webhook and cron routes check their own signature or secret; they are never signed in. Nor are
@@ -9,6 +10,7 @@ export async function proxy(request: NextRequest) {
   if (request.nextUrl.pathname.startsWith('/api/') || request.nextUrl.pathname.startsWith('/set-password')) return NextResponse.next();
   let response = NextResponse.next({ request });
   const supabase = createServerClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!, {
+    cookieOptions: sessionCookieOptions,
     cookies: {
       getAll: () => request.cookies.getAll(),
       setAll: (list) => {

@@ -4,8 +4,9 @@ const ACCOUNTS = {
   guest: { initial: 'G', name: 'Guest', hi: 'Hi, Guest!', sub: 'Ordering from a table tablet', action: 'Choose your table', href: '#tables', avatar: 'bg-gold text-white' },
   restaurant: { initial: 'R', name: 'Restaurant', hi: 'Restaurant staff', sub: 'Dashboard access needs the staff PIN', action: 'Open staff dashboard', href: '/restaurant', avatar: 'bg-ink text-gold' },
 };
-const KEY = 'tazte.account';
-const read = () => { try { return localStorage.getItem(KEY); } catch (e) { return null; } };
+const KEY = 'crisp.account';
+const OLD_KEY = 'tazte.account'; // the name used before the app was called Crisp
+const read = () => { try { return localStorage.getItem(KEY) || localStorage.getItem(OLD_KEY); } catch (e) { return null; } };
 const save = (v) => { try { localStorage.setItem(KEY, v); } catch (e) { /* storage unavailable */ } };
 
 const btn = document.getElementById('acct-btn');

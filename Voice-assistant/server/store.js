@@ -57,8 +57,20 @@ export function createStore(file) {
     CREATE TABLE IF NOT EXISTS bills (
       seq INTEGER PRIMARY KEY AUTOINCREMENT, table_id TEXT NOT NULL, created_at INTEGER NOT NULL, order_ids TEXT NOT NULL, data TEXT NOT NULL
     );
-    DROP TABLE IF EXISTS devices; -- tablet pairing was removed
-    DROP TABLE IF EXISTS pairing_codes;
+    -- Orders a guest took back within the undo window: a copy of each, so nothing sent disappears without a trace.
+    CREATE TABLE IF NOT EXISTS cancelled_orders (
+      id TEXT PRIMARY KEY, table_id TEXT NOT NULL, cancelled_at INTEGER NOT NULL, data TEXT NOT NULL
+    );
+    -- How each table was settled. Amounts are in the restaurant's currency, rounded to cents.
+    CREATE TABLE IF NOT EXISTS payments (
+      id TEXT PRIMARY KEY, table_id TEXT NOT NULL, at INTEGER NOT NULL, order_ids TEXT NOT NULL,
+      method TEXT NOT NULL CHECK (method IN ('cash','card','upi','other')),
+      amount REAL NOT NULL, tip REAL NOT NULL DEFAULT 0
+    );
+    -- The question the voice assistant is waiting on for each table, so a restart doesn't lose it.
+    CREATE TABLE IF NOT EXISTS assistant_state (
+      table_id TEXT PRIMARY KEY, pending TEXT, offered INTEGER NOT NULL DEFAULT 0
+    );
     CREATE TABLE IF NOT EXISTS allergen_log (
       id TEXT PRIMARY KEY, at INTEGER NOT NULL, table_id TEXT NOT NULL, item_name TEXT NOT NULL, allergen TEXT NOT NULL,
       answer TEXT NOT NULL CHECK (answer IN ('contains', 'free', 'unknown'))
@@ -139,13 +151,16 @@ export function createStore(file) {
     let sections = [];
     let saved = null;
     try { sections = JSON.parse(setting('menu_sections') || '[]'); } catch { /* keep none */ }
+    let modifiers = null;
     try { saved = JSON.parse(setting('billing') || 'null'); } catch { /* keep none */ }
-    return { currency: setting('currency') || 'USD', sections, billing: { ...DEFAULT_BILLING, ...saved }, billingSet: !!saved };
+    try { modifiers = JSON.parse(setting('modifiers') || 'null'); } catch { /* keep the defaults */ }
+    return { currency: setting('currency') || 'USD', sections, billing: { ...DEFAULT_BILLING, ...saved }, billingSet: !!saved, modifiers };
   };
-  const setMenuMeta = ({ currency, sections, billing: details }) => {
+  const setMenuMeta = ({ currency, sections, billing: details, modifiers }) => {
     if (currency) setting('currency', currency);
     if (sections) setting('menu_sections', JSON.stringify(sections));
     if (details) setting('billing', JSON.stringify(details));
+    if (modifiers) setting('modifiers', JSON.stringify(modifiers));
   };
 
   // ---------- carts ----------
@@ -192,7 +207,11 @@ export function createStore(file) {
     billing: r.billing ? JSON.parse(r.billing) : null,
   });
   const tableOrders = (table) => q('SELECT * FROM orders WHERE table_id = ? AND paid = 0 ORDER BY created_at DESC').all(table).map(rowToOrder);
-  const recentOrders = () => q('SELECT * FROM orders WHERE status != ? OR served_at > ? ORDER BY created_at DESC LIMIT 100').all('served', now() - 3 * 3600e3).map(rowToOrder);
+  // Every order still being made, however many, plus up to 100 served in the last three hours.
+  const recentOrders = () => [
+    ...q("SELECT * FROM orders WHERE status != 'served' ORDER BY created_at DESC").all(),
+    ...q("SELECT * FROM orders WHERE status = 'served' AND served_at > ? ORDER BY created_at DESC LIMIT 100").all(now() - 3 * 3600e3),
+  ].sort((a, b) => b.created_at - a.created_at).map(rowToOrder);
 
   // Prices come only from the menu table, never from the client.
   const placeOrder = tx((table) => {
@@ -201,7 +220,9 @@ export function createStore(file) {
     if (!lines.length) return null;
     const t = totals(m, lines);
     const items = lines.map((l) => m.find((x) => x.id === l.itemId));
-    const seq = q('SELECT COALESCE(MAX(seq), 2040) s FROM orders').get().s + 1;
+    // Order numbers only ever go up, even when the newest order is taken back.
+    const seq = Math.max(Number(setting('order_seq')) || 0, q('SELECT COALESCE(MAX(seq), 2040) s FROM orders').get().s) + 1;
+    setting('order_seq', String(seq));
     const order = {
       id: 'ORD-' + seq, prepMins: Math.min(45, Math.max(...items.map((i) => i.prep)) + (lines.length - 1) * 2),
       lines: lines.map((l) => { const p = priceLine(m, l); const it = m.find((x) => x.id === l.itemId); return { itemId: l.itemId, name: withSize(it.name, it, l.size), size: l.size, qty: l.qty, mods: l.mods, unit: p.unit, total: p.total }; }),
@@ -226,6 +247,7 @@ export function createStore(file) {
       writeToCart(table, l.itemId, l.qty, l.mods, sizeOf(it, l.size) ? l.size : null);
     }
     if (r.note) setNote(table, note(table) ? `${note(table)}; ${r.note}` : r.note);
+    q('INSERT INTO cancelled_orders (id, table_id, cancelled_at, data) VALUES (?, ?, ?, ?)').run(orderId, table, now(), json(rowToOrder(r)));
     q('DELETE FROM orders WHERE id = ?').run(orderId);
     return { ok: true, id: orderId };
   });
@@ -233,9 +255,12 @@ export function createStore(file) {
     const r = q('SELECT * FROM orders WHERE table_id = ? AND paid = 0 ORDER BY created_at DESC LIMIT 1').get(table);
     return r ? rowToOrder(r) : null;
   };
-  const advanceOrder = (orderId) => {
+  // `from`, when given, is the status the screen showed: a second tap from another screen (or a
+  // double tap) then does nothing instead of moving the order on twice.
+  const advanceOrder = (orderId, from) => {
     const r = q('SELECT status FROM orders WHERE id = ?').get(orderId);
     if (!r) return false;
+    if (from && from !== r.status) return true;
     if (r.status === 'received') q("UPDATE orders SET status = 'kitchen', kitchen_at = ? WHERE id = ?").run(now(), orderId);
     else if (r.status === 'kitchen') q("UPDATE orders SET status = 'served', served_at = ? WHERE id = ?").run(now(), orderId);
     return true;
@@ -260,7 +285,7 @@ export function createStore(file) {
     for (const l of orders.flatMap((o) => o.lines)) {
       const key = `${l.itemId}|${l.size || ''}|${[...l.mods].sort().join(',')}`;
       const m = merged.get(key);
-      if (m) { m.qty += l.qty; m.total += l.total; } else merged.set(key, { name: l.name, mods: l.mods, qty: l.qty, unit: l.unit, total: l.total });
+      if (m) { m.qty += l.qty; m.total = Math.round((m.total + l.total) * 100) / 100; } else merged.set(key, { name: l.name, mods: l.mods, qty: l.qty, unit: l.unit, total: l.total });
     }
     const sum = (k) => Math.round(orders.reduce((s, o) => s + o[k], 0) * 100) / 100;
     // The rates to print, when all the orders were sent with the same ones.
@@ -303,17 +328,48 @@ export function createStore(file) {
   ).map(rowToReq);
   const addRequest = (table, type, detail, split = 1) =>
     q("INSERT INTO service_requests (id, table_id, type, detail, split, status, created_at) VALUES (?, ?, ?, ?, ?, 'open', ?)").run(id('REQ-'), table, type, detail, split, now());
-  // Closing a bill request settles that table's open orders.
-  const setRequestStatus = tx((reqId, status) => {
+  // Settling a table: its unpaid orders (up to `upTo`, when given) are marked paid, the payment is
+  // recorded with its method and tip, open bill requests close and the table is free again.
+  // Returns the payment, or null when there was nothing to pay.
+  const writeSettle = (table, { method = 'other', tip = 0, upTo = null } = {}) => {
+    const open = q('SELECT id, total FROM orders WHERE table_id = ? AND paid = 0 AND created_at <= ?').all(table, upTo ?? now());
+    q("UPDATE service_requests SET status = 'done' WHERE table_id = ? AND type = 'bill' AND status != 'done'").run(table);
+    writeTableOccupied(table, false);
+    if (!open.length) return null;
+    const ids = open.map((o) => o.id);
+    for (const orderId of ids) q('UPDATE orders SET paid = 1 WHERE id = ?').run(orderId);
+    const payment = { id: id('PAY-'), table, at: now(), orders: ids, method, amount: Math.round(open.reduce((s, o) => s + o.total * 100, 0)) / 100, tip: Math.round(tip * 100) / 100 };
+    q('INSERT INTO payments (id, table_id, at, order_ids, method, amount, tip) VALUES (?, ?, ?, ?, ?, ?, ?)').run(payment.id, table, payment.at, json(ids), method, payment.amount, payment.tip);
+    return payment;
+  };
+  const settleTable = tx(writeSettle);
+  // What each table still owes, for the dashboard: { T3: 1240.5 }.
+  const unpaidTotals = () => Object.fromEntries(q('SELECT table_id, SUM(total) t FROM orders WHERE paid = 0 GROUP BY table_id').all()
+    .map((r) => [r.table_id, Math.round(r.t * 100) / 100]));
+  const payments = (since = now() - 24 * 3600e3) => q('SELECT * FROM payments WHERE at > ? ORDER BY at DESC').all(since)
+    .map((r) => ({ id: r.id, table: r.table_id, at: r.at, orders: JSON.parse(r.order_ids), method: r.method, amount: r.amount, tip: r.tip }));
+  // Closing a bill request settles the orders the guest asked to pay for.
+  const setRequestStatus = tx((reqId, status, pay = {}) => {
     const r = q('SELECT * FROM service_requests WHERE id = ?').get(reqId);
     if (!r) return false;
     q('UPDATE service_requests SET status = ? WHERE id = ?').run(status, reqId);
-    if (r.type === 'bill' && status === 'done') {
-      q('UPDATE orders SET paid = 1 WHERE table_id = ? AND created_at <= ?').run(r.table_id, r.created_at);
-      q('INSERT INTO table_statuses (table_id, occupied) VALUES (?, 0) ON CONFLICT(table_id) DO UPDATE SET occupied = 0').run(r.table_id);
-    }
+    if (r.type === 'bill' && status === 'done') writeSettle(r.table_id, { ...pay, upTo: r.created_at });
     return true;
   });
+  // Tables that still have something on them: unpaid orders, a cart or a device holding them.
+  const busyTables = (tables) => tables.filter((t) =>
+    q('SELECT 1 FROM orders WHERE table_id = ? AND paid = 0').get(t) || q('SELECT 1 FROM cart_lines WHERE table_id = ?').get(t) || claimOf(t));
+  const cancelledOrders = () => q('SELECT data FROM cancelled_orders WHERE cancelled_at > ? ORDER BY cancelled_at DESC').all(now() - 24 * 3600e3).map((r) => JSON.parse(r.data));
+
+  // ---------- assistant conversation state ----------
+  const assistantPending = (table) => {
+    const r = q('SELECT pending FROM assistant_state WHERE table_id = ?').get(table);
+    try { return r && r.pending ? JSON.parse(r.pending) : null; } catch { return null; }
+  };
+  const setAssistantPending = (table, value) => q('INSERT INTO assistant_state (table_id, pending) VALUES (?, ?) ON CONFLICT(table_id) DO UPDATE SET pending = excluded.pending').run(table, value ? json(value) : null);
+  const assistantOffered = (table) => !!(q('SELECT offered FROM assistant_state WHERE table_id = ?').get(table) || {}).offered;
+  const setAssistantOffered = (table, value) => q('INSERT INTO assistant_state (table_id, offered) VALUES (?, ?) ON CONFLICT(table_id) DO UPDATE SET offered = excluded.offered').run(table, value ? 1 : 0);
+  const forgetAssistant = (table) => (table ? q('DELETE FROM assistant_state WHERE table_id = ?').run(table) : q('DELETE FROM assistant_state').run());
 
   // ---------- security log ----------
   const logSecurity = (e) => {
@@ -348,7 +404,8 @@ export function createStore(file) {
 
   return {
     db, menu, item, updateItem, publishItems, replaceMenu, menuMeta, setMenuMeta, cart, note, addToCart, changeQty, removeLine, removeItem, setNote, resetTable,
-    tableOrders, recentOrders, placeOrder, cancelOrder, latestOrder, advanceOrder, requests, addRequest, setRequestStatus, tableStatuses, setTableOccupied,
+    tableOrders, recentOrders, placeOrder, cancelOrder, cancelledOrders, latestOrder, advanceOrder, requests, addRequest, setRequestStatus, tableStatuses, setTableOccupied,
+    settleTable, unpaidTotals, payments, busyTables, assistantPending, setAssistantPending, assistantOffered, setAssistantOffered, forgetAssistant,
     logSecurity, security, setting, addSession, hasSession, dropSession, dropAllSessions,
     logAllergen, allergenLog, backupTo, createBill, claimOf, claimedBy, claimTable, touchClaim, releaseTable, claims,
   };

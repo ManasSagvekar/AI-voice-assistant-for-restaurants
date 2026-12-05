@@ -1,4 +1,4 @@
-# AI Voice-Assistant for Restaurants
+# Crisp: AI Voice-Assistant for Restaurants
 
 Two apps that share one live database:
 
@@ -20,17 +20,18 @@ Requires Node.js 22.5 or newer. It uses the built-in `node:sqlite`, so there are
 ```sh
 npm install        # build tools only
 npm run build      # writes public/assets (already included in this folder)
-STAFF_PIN=1801 npm start
+npm start
 ```
 
-Then open `http://localhost:3000`. If you don't set `STAFF_PIN`, the server uses the default PIN `1801`. (That applies to standalone mode; see [Restaurant licence](#restaurant-licence-admin-app) for running it under the admin app.)
+Then open `http://localhost:3000`. If you don't set `STAFF_PIN`, the server makes a random 6-digit PIN and prints it once, the first time it starts. (That applies to standalone mode; see [Restaurant licence](#restaurant-licence-admin-app) for running it under the admin app.)
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
 | `PORT` | `3000` | HTTP port |
-| `STAFF_PIN` | generated | PIN for the dashboard |
+| `STAFF_PIN` | generated | PIN for the dashboard. Without it, a random PIN is printed once at first start |
+| `ALLOWED_HOSTS` | unset | Extra host names this server answers to, comma-separated. `localhost`, private addresses, `.local` names, this computer's name and `PUBLIC_URL` always work |
 | `TABLE_COUNT` | `8` | Number of table tablets |
-| `DB_FILE` | `data/flavoria.db` | SQLite file. Put it on a persistent disk when hosting |
+| `DB_FILE` | `data/crisp.db` | SQLite file. Put it on a persistent disk when hosting. Computers set up before the app was named Crisp keep using `data/flavoria.db` |
 | `WHISPER_URL` | `http://127.0.0.1:8765` | Whisper service address |
 | `WHISPER_MODEL` | `small` | Whisper model the service loads. Multilingual models also understand Hindi and Marathi; `small.en` is English-only |
 | `WHISPER_AUTOSTART` | on | Set to `0` to stop `npm start` launching the Whisper service |
@@ -44,6 +45,7 @@ Then open `http://localhost:3000`. If you don't set `STAFF_PIN`, the server uses
 | `TLS_CERT_FILE`, `TLS_KEY_FILE` | unset | Use your own certificate (a real domain name) instead of the one created here |
 | `HOST` | all interfaces | Network interface to listen on. The root `npm run dev` sets `127.0.0.1`, because its proxy on port 3000 is the way in |
 | `SUPABASE_URL`, `SUPABASE_ANON_KEY` | unset | Turns on the restaurant licence (below). Anon key only |
+| `ADMIN_URL` | unset | The Admin app's address ending in `/admin`. Computers then sign in through it, so the public email lookup can be closed |
 | `BACKUP_DIR` | `data/backups` | Where nightly database copies go |
 | `BACKUP_COPY_DIR` | unset | A second place for each copy, such as a USB drive or a synced cloud folder |
 | `BACKUP_KEEP`, `BACKUP_HOUR` | `14`, `3` | How many copies to keep, and the hour (local time) of the nightly backup |
@@ -56,10 +58,10 @@ Settings can also go in a `.env` file next to `package.json` (see `.env.example`
 With `SUPABASE_URL` and `SUPABASE_ANON_KEY` set, this server is licensed by the admin app in `../Admin`, and `STAFF_PIN` is ignored:
 
 1. **Connect once.** The first visit to `/restaurant` asks for the restaurant username and password from the welcome email. The server signs in to Supabase as that restaurant and keeps only the refresh token (in the `settings` table), so it stays connected across restarts.
-2. **Staff PIN.** Staff then sign in with the 6-digit PIN set in the admin app, checked by Supabase (`verify_staff_pin`). A PIN only works on its own restaurant's server.
+2. **Staff PIN.** Staff then sign in with the 6-digit PIN set in the admin app, checked by Supabase (`verify_staff_pin`). A PIN only works on its own restaurant's server. Each PIN Supabase accepts is remembered on this computer as a salted scrypt hash, so while the internet is down staff can still sign in with a PIN that worked online in the last 14 days, as long as the plan is active; a wrong PIN still counts as a wrong guess. Changing the PIN in the admin app replaces it at the next online sign-in, and signing the computer out of its restaurant forgets it.
 3. **Access checks.** The status is re-checked every 10 seconds and on every voice request (`increment_usage`, which also counts it against the restaurant's rate limit). When the admin marks the restaurant unpaid or suspends it, or it is flagged for abuse or its plan expires, the server closes every staff session and live screen, refuses table and staff requests with `403 service_suspended`, and both apps show a paused screen.
    **Voice limit.** Reaching the plan's voice limit does not close the restaurant. Each table then gets one voice turn every 20 seconds until the hour or day resets, and the tablet uses its own voice instead of Piper; ordering by touch and the staff dashboard are never limited. Staff see a notice from 80%. Because tablets are open to anyone on the network, this server stops counting at twice the limit (voice then pauses until the window resets) and allows each device 40 counted voice requests a minute, so guests can never push their own restaurant into the abuse flag. Only three times the limit in one window counts as abuse and revokes access (this needs the `20261102000000_soft_limits_and_billing.sql` migration).
-4. **Signing out of a restaurant.** To use this computer for another restaurant, choose **Switch restaurant** in the dashboard header, or, without the staff PIN, **Not <name>? Sign out of this restaurant** under the sign-in form (it asks for that restaurant's username and password; it is also on the paused screen). The server ends its Supabase session and shows **Connect** again. Each restaurant keeps its menu, orders, tables and settings in its own file, `data/restaurants/<restaurant id>.db`, with backups in `data/backups/<restaurant id>/`, so connecting it again brings everything back. The first restaurant connected before this change takes over the data that was in `data/flavoria.db`, which now holds only this computer's link.
+4. **Logging out of a restaurant.** The **Log out** button at the top right of the dashboard and the floor view offers two choices: **Lock dashboard** ends the staff session (the next person signs in with the PIN, and the restaurant stays connected), and **Log out of <name>** signs this computer out of the restaurant so another restaurant can connect. The same option is under the sign-in form as **Not <name>? Log out of this restaurant** (it is also on the paused screen). Logging out of the restaurant asks for that restaurant's username and password, so a staff PIN alone can't sign the computer out. The server ends its Supabase session and shows **Connect** again. Each restaurant keeps its menu, orders, tables and settings in its own file, `data/restaurants/<restaurant id>.db`, with backups in `data/backups/<restaurant id>/`, so connecting it again brings everything back. The first restaurant connected before this change takes over the data that was in `data/crisp.db` (`data/flavoria.db` on older installs), which now holds only this computer's link.
 5. **Branding.** Both apps show the restaurant's name from the admin app in place of any product logo.
 6. **Privacy.** Only request counts are sent to Supabase. Orders, bills and totals never leave this server.
 
@@ -89,11 +91,23 @@ Staff can change the active table count from the dashboard's **Tables** tab (1�
 
 **Kitchen and floor.** `/kitchen` shows tickets oldest first with a timer against the dish's prep time, a bump button, a sound for new orders and optional printing (80 mm receipt layout; with **Print new tickets**, each ticket prints once the guest's undo minute has passed). `/floor` is for waiters' phones: open requests by waiting time with sound and vibration, seated tables with how long they've been seated, and a "my tables" choice kept on the phone.
 
-**Backups.** The database is copied every night, and soon after start if the last copy is over a day old, to `BACKUP_DIR`, plus `BACKUP_COPY_DIR` if set. This runs by itself, with nothing to press in the dashboard. To check on it, look at the dated files in the backup folder. To restore, stop the server and replace the restaurant's database file (`data/restaurants/<restaurant id>.db`, or `data/flavoria.db` in standalone mode) with a backup file.
+**Backups.** The database is copied every night, and soon after start if the last copy is over a day old, to `BACKUP_DIR`, plus `BACKUP_COPY_DIR` if set. This runs by itself, with nothing to press in the dashboard. To check on it, look at the dated files in the backup folder. Backup files are named `crisp-<date>-<time>.db`; older `flavoria-…` copies are kept and pruned with them. To restore, stop the server and replace the restaurant's database file (`data/restaurants/<restaurant id>.db`, or `data/crisp.db` in standalone mode) with a backup file.
 
-Tables start **Available** and become **Occupied** when the first order is sent to the kitchen. On upgrade, old session-only occupancy is reconciled against unpaid orders. The staff dashboard's **Tables** tab has a status switch for manually marking a table occupied or available. Guests can only select available tables from the landing page; opening an occupied table URL redirects them back to the table chooser. Marking a bill request paid also returns its table to **Available**.
+Tables start **Available** and become **Occupied** when the first order is sent to the kitchen. On upgrade, old session-only occupancy is reconciled against unpaid orders. The staff dashboard's **Tables** tab has a status switch for manually marking a table occupied or available. Guests can only select available tables from the landing page; opening an occupied table URL redirects them back to the table chooser.
+
+**Paying.** A table is settled with **Mark paid** on its bill request, or with **Settle** on its card in the Tables tab when the guests paid without asking from the tablet. Staff pick how it was paid (cash, card, UPI or other) and can add a tip. Settling marks the table's unpaid orders paid, closes its bill requests, records the payment and returns the table to **Available**. The Tables tab shows the last 24 hours' takings by method, tips, and any orders guests took back. A split bill is shared to the cent, with the leftover cents on the first shares, so the shares always add up to the total ("$5.34 + 2 × $5.33").
+
+**Orders.** Order numbers only ever go up: one a guest takes back within its undo minute is kept on record (`cancelled_orders`) and its number is never reused. The kitchen list shows every order still being made, however many, plus up to 100 served in the last three hours. The dashboard and kitchen send the status they showed when bumping an order, so two taps from two screens move it on only once.
+
+**Extras and requests.** The Tables tab lists every modifier the assistant and the dish customizer offer, from paid extras (extra cheese, add chicken) to free requests (no onion, make it mild). The owner ticks which are offered and sets each extra's price in the restaurant's own currency. Until the owner saves them, free requests are on, and paid extras are on only for a US-dollar menu, because their default prices mean nothing in another currency. Dishes from an imported menu's sections take the requests that suit any dish (no garlic, no onion, dairy-free, no nuts, spicier, milder, sauce on the side).
+
+**Number of tables.** A table can only be removed once it is settled, its cart is empty and its tablet is released; otherwise the dashboard says which tables to clear first.
 
 It deploys to any host that runs Node, such as a VPS, Render, Railway or Fly.io. Put it behind HTTPS; the session cookie is marked `Secure` automatically when the proxy sends `X-Forwarded-Proto: https`.
+
+## Limits and protections
+
+Each table may place 6 orders, make 10 staff calls and send 180 changes a minute. A device may hold 8 live connections, and connections that send data very slowly are dropped. The data folder is limited to the account running the server and to administrators. See [`../SECURITY.md`](../SECURITY.md) for what was tested.
 
 ## Voice input with Whisper
 
@@ -113,7 +127,7 @@ whisper-service/.venv/Scripts/python -m pip install -r whisper-service/requireme
 
 ## The assistant's voice with Voicebox
 
-The assistant answers in English with a female voice from [Voicebox](https://github.com/jamiepine/voicebox) (MIT), made on the restaurant's computer, so reply text never leaves it. The default is Kokoro's **Heart** voice (`hexgrad/Kokoro-82M`, Apache 2.0), played at 0.93× (about 160 words a minute). In English it takes priority over the browser's voices. Hindi, Marathi and other languages keep using the browser's voices. `server/voicebox.js` creates the voice profile on first start. It makes each reply through `POST /generate/stream`, which keeps no copy, and caches repeated lines. If Voicebox stops, replies fall back to Piper's Amy, then to the browser's voice.
+The assistant answers in English with a female voice from [Voicebox](https://github.com/jamiepine/voicebox) (MIT), made on the restaurant's computer, so reply text never leaves it. The default is Kokoro's **Heart** voice (`hexgrad/Kokoro-82M`, Apache 2.0), played at 0.93× (about 160 words a minute). In English it takes priority over the browser's voices. Hindi, Marathi and other languages keep using the browser's voices. `server/voicebox.js` creates the voice profile on first start. It makes each reply through `POST /generate/stream`, which keeps no copy, and caches repeated lines. If Voicebox stops, the server starts it again within seconds, and replies fall back to Piper's Amy, then to the browser's voice, until it is back.
 
 Measured on an RTX 4050 laptop GPU, a Kokoro reply takes about 0.3 to 0.4 seconds through the app. Qwen CustomVoice voices are more expressive, but took 33 to 39 seconds per reply on that GPU, so they are too slow for guests on similar hardware.
 
@@ -141,12 +155,16 @@ The assistant pipeline runs on the server, so a guest can't bypass it from the b
 
 Staff-only routes (`/api/admin/*`) require the session cookie, and writes are refused when the `Origin` header is another site. Closing a bill request in the dashboard settles that table's orders, so the tablet starts fresh for the next guests.
 
+What the assistant is waiting for at each table (a "yes" to send the order, a size, a suggested pairing) is kept in the database (`assistant_state`), so a server restart mid-order doesn't lose it.
+
+**Live updates.** Every change sends each open screen a fresh snapshot over Server-Sent Events. The menu, the largest part, goes to a screen when it connects and again only when the menu or its settings change, so a busy room doesn't resend it to every tablet on every tap. When this computer switches restaurant, the previous restaurant's database closes 30 seconds later, after any request still using it has finished.
+
 ## Project layout
 
 Two separate front-end apps share one backend:
 
-- `customer-app/`: the guest tablet app — `client/customer.jsx`, `client/landing.js`, and its own `public/index.html` + `public/table.html`
-- `staff-app/`: the restaurant dashboard — `client/admin.jsx` and its own `public/admin.html`
+- `customer-app/`: the guest tablet app, with its own `public/index.html` + `public/table.html`. In `client/`: `customer.jsx` (entry: claiming the table and the tablet screen), `menu.jsx` (browsing and the dish customizer), `order.jsx` (cart, sending, undo, bill), `voice.jsx` (the assistant: microphone, speech detection, transcription, spoken replies), `session.jsx` (welcome screen and idle reset), `prefs.jsx` (language and display) and `landing.js` (the table chooser)
+- `staff-app/`: the restaurant dashboard, with its own `public/admin.html`. In `client/`: `admin.jsx` (entry: sign-in, connecting, the dashboard shell), `tables.jsx` (Tables tab: settling, bills, tax, extras, tablet settings), `menu.jsx` (Menu Control), `ingest.jsx` (Import Menu), `service.jsx` (orders, requests, health, security log, kitchen screen, floor view) and `common.jsx` (shared pieces)
 - `client/ui.jsx`, `client/tailwind.css`: components and styles shared by both front ends
 - `shared/engine.js`: menu/pricing/guardrail logic used by both the server and the browser
 - `shared/menuparse.js`: reads an uploaded menu's text into sections and dishes (staff browser, tested in Node)

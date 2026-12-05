@@ -17,7 +17,7 @@ test('the guest language list includes every requested language', () => {
 });
 
 function withStore(run) {
-  const directory = mkdtempSync(path.join(tmpdir(), 'tazte-features-test-'));
+  const directory = mkdtempSync(path.join(tmpdir(), 'crisp-features-test-'));
   const store = createStore(path.join(directory, 'restaurant.db'));
   try {
     return run(store, directory);
@@ -151,7 +151,7 @@ test('a paid restaurant keeps serving while offline until its plan ends, and rep
 });
 
 test('voice stops counting at twice the limit, so guests can never get the restaurant flagged for abuse', async () => {
-  const directory = mkdtempSync(path.join(tmpdir(), 'tazte-cap-test-'));
+  const directory = mkdtempSync(path.join(tmpdir(), 'crisp-cap-test-'));
   const store = createStore(path.join(directory, 'restaurant.db'));
   try {
     const seed = (usage) => {

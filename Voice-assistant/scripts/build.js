@@ -9,7 +9,6 @@ await build({
   outdir: 'public/assets', bundle: true, format: 'iife', minify: true, target: 'es2020', jsx: 'transform', logLevel: 'warning',
 });
 execFileSync(process.execPath, ['node_modules/tailwindcss/lib/cli.js', '-c', 'tailwind.config.cjs', '-i', 'client/tailwind.css', '-o', 'public/assets/app.css', '--minify'], { stdio: ['ignore', 'ignore', 'inherit'] });
-copyFileSync('background.avif', 'public/assets/background.avif');
 for (const f of ['react/umd/react.production.min.js', 'react-dom/umd/react-dom.production.min.js']) {
   copyFileSync('node_modules/' + f, 'public/assets/vendor/' + f.split('/').pop());
 }

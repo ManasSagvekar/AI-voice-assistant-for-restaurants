@@ -5,16 +5,17 @@
   /* Layout: floating nav over a two-column tablet (menu grid + docked assistant) and a tabbed ops dashboard.
      Single deliberate light theme: the brand's cream / charcoal / gold palette in both OS themes. */
   :root {
-    --cream: #FAF8F5; --ink: #1A1A1A; --gold: #C89547; --gold-dark: #9E7330; --line: #E7DFD3; --sand: #F2EDE5;
+    --cream: #FAF8F5; --paper: #F4F0E8; --ink: #1A1A1A; --gold: #C89547; --gold-dark: #9E7330; --line: #E7DFD3; --sand: #F2EDE5;
     --display: "Playfair Display", Georgia, serif; --body: "Plus Jakarta Sans", system-ui, sans-serif;
     color-scheme: light;
   }
-  html { background: var(--cream); }
+  /* A plain warm paper colour, with white cards on top. */
+  html { background: var(--paper); }
   body {
-    background: linear-gradient(180deg, rgba(250,248,245,.34), rgba(250,248,245,.48)), url('/assets/background.avif') center / cover fixed no-repeat;
+    background: var(--paper);
     color: var(--ink); font-family: var(--body); font-size: 15px; -webkit-font-smoothing: antialiased;
   }
-  body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-area-inset-top, 0px); z-index: 60; background: var(--cream); }
+  body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-area-inset-top, 0px); z-index: 60; background: var(--paper); }
   .gutter { padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
   @media (min-width: 640px) { .gutter { padding-left: max(24px, env(safe-area-inset-left, 0px)); padding-right: max(24px, env(safe-area-inset-right, 0px)); } }
   h1, h2, h3 { text-wrap: balance; }
@@ -68,12 +69,7 @@
   @keyframes ring { from { transform: scale(.9); opacity: .9; } to { transform: scale(1.35); opacity: 0; } }
 
   /* Standby */
-  .standby-rings { position: absolute; left: 50%; top: 46%; translate: -50% -50%; pointer-events: none; }
-  .standby-rings span { position: absolute; left: 50%; top: 50%; translate: -50% -50%; border: 1px solid rgba(200,149,71,.22); border-radius: 50%; animation: halo 6s ease-in-out infinite; }
-  .standby-rings span:nth-child(1) { width: 380px; height: 380px; }
-  .standby-rings span:nth-child(2) { width: 560px; height: 560px; animation-delay: 1s; }
-  .standby-rings span:nth-child(3) { width: 760px; height: 760px; animation-delay: 2s; }
-  @keyframes halo { 0%,100% { opacity: .5; scale: 1; } 50% { opacity: 1; scale: 1.03; } }
+  .standby-rings { display: none; } /* the animated halo was decoration only */
 
   .drawer { transform: translateX(105%); transition: transform .32s cubic-bezier(.2,.8,.2,1); }
   .drawer-open { transform: none; }
@@ -83,22 +79,17 @@
   @keyframes rise { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: none; } }
   @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .001ms !important; animation-iteration-count: 1 !important; transition-duration: .001ms !important; } }
 
-  /* Liquid glass: translucent, blurred surfaces with a soft inner highlight, used by both apps.
-     glass-strong is for dense text (dish cards, drawer, dialogs); glass-dark for the assistant header. */
-  .glass-bg { background: radial-gradient(1100px 600px at 10% -10%, rgba(200,149,71,.18), transparent 60%), radial-gradient(900px 560px at 100% 0%, rgba(200,149,71,.14), transparent 55%), radial-gradient(900px 600px at 40% 110%, rgba(158,115,48,.1), transparent 60%); }
-  .glass, .glass-soft, .glass-nav, .glass-strong, .glass-dark { -webkit-backdrop-filter: blur(20px) saturate(180%); backdrop-filter: blur(20px) saturate(180%); }
+  /* Surfaces: solid cards with a fine border, so text always sits on a calm, readable background.
+     The class names are kept from the earlier glass look. glass-strong is for dense text (dish cards,
+     drawer, dialogs); glass-dark for the assistant header. */
+  .glass-bg { background: var(--paper); }
   /* Zero specificity, so Tailwind's fixed/sticky/absolute still win on drawers and floating buttons. */
   :where(.glass, .glass-soft, .glass-nav, .glass-strong, .glass-dark) { position: relative; }
-  .glass { background: rgba(255,255,255,.55); border: 1px solid rgba(255,255,255,.7); transition: transform .24s ease, box-shadow .24s ease, border-color .24s ease, background .24s ease, opacity .24s ease; }
-  .glass-soft { background: rgba(242,237,229,.55); border: 1px solid rgba(255,255,255,.5); transition: transform .24s ease, box-shadow .24s ease, border-color .24s ease, background .24s ease, opacity .24s ease; }
-  .glass-nav { background: rgba(255,255,255,.68); border: 1px solid rgba(255,255,255,.75); transition: transform .24s ease, box-shadow .24s ease, border-color .24s ease, background .24s ease, opacity .24s ease; }
-  .glass-strong { background: rgba(255,255,255,.74); border: 1px solid rgba(255,255,255,.8); transition: transform .24s ease, box-shadow .24s ease, border-color .24s ease, background .24s ease, opacity .24s ease; }
-  .glass-dark { background: rgba(26,26,26,.78); border-color: rgba(255,255,255,.12); transition: transform .24s ease, box-shadow .24s ease, border-color .24s ease, background .24s ease, opacity .24s ease; }
-  .glass:hover, .glass-soft:hover, .glass-nav:hover, .glass-strong:hover, .glass-dark:hover { transform: translateY(-1px); box-shadow: 0 12px 26px -18px rgba(60,40,10,0.45); }
-  .glass::after, .glass-soft::after, .glass-nav::after, .glass-strong::after { content: ""; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 1px 0 rgba(255,255,255,.85), inset 0 0 0 1px rgba(255,255,255,.3), 0 10px 30px -16px rgba(60,40,10,.3); pointer-events: none; }
-  .glass-dark::after { content: ""; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 1px 0 rgba(255,255,255,.14); pointer-events: none; }
-  .glass-chip { background: rgba(255,255,255,.6); border-color: rgba(255,255,255,.75); -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); }
-  @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) { .glass, .glass-soft, .glass-nav, .glass-strong, .glass-chip { background: #fff; } .glass-dark { background: var(--ink); } }
+  .glass, .glass-nav, .glass-strong { background: #fff; border: 1px solid var(--line); box-shadow: 0 1px 2px rgba(40,30,15,.05); }
+  .glass-strong { box-shadow: 0 1px 3px rgba(40,30,15,.07); }
+  .glass-soft { background: #FBF8F3; border: 1px solid var(--line); }
+  .glass-dark { background: #1F1C18; border: 1px solid #1F1C18; }
+  .glass-chip { background: #fff; border-color: var(--line); }
 
   /* Account switcher (landing page), modelled on the Gmail account menu */
   .acct-pop { transform-origin: top right; transition: opacity .16s ease, transform .16s ease; }
@@ -106,8 +97,6 @@
   .acct-row[aria-checked="true"] { background: rgba(200,149,71,.12); }
   .acct-row[aria-checked="true"] .acct-check { visibility: visible; }
 
-  /* Small text sitting straight on the background photo gets a soft light halo so it stays legible. */
-  .on-photo { text-shadow: 0 1px 1px rgba(255,255,255,.9), 0 0 10px rgba(255,255,255,.85), 0 0 22px rgba(255,255,255,.6); }
 
 /* Order sent: the check mark pops in once. */
 .sent-pop { animation: pop .45s cubic-bezier(.2,.9,.3,1.4); }

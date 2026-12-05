@@ -5,13 +5,27 @@ import { createHash } from 'node:crypto';
 import { mkdirSync, writeFileSync, existsSync } from 'node:fs';
 import path from 'node:path';
 
-const UA = { 'User-Agent': 'TazteMenuPhotos/1.0 (restaurant menu import)' };
+const UA = { 'User-Agent': 'CrispMenuPhotos/1.0 (restaurant menu import)' };
 const API = 'https://en.wikipedia.org/w/api.php';
 const GENERIC = new Set(['assorted', 'full', 'half', 'dry', 'classic', 'special', 'house', 'signature', 'plate', 'portion', 'regular', 'large', 'small', 'fresh', 'homemade', 'our', 'the', 'and', 'with']);
 const FOOD = /\b(dish|dishes|food|bread|flatbread|curry|rice|dessert|drink|beverage|snack|sweet|soup|salad|cheese|kebab|pastry|cake|noodles?|sauce|stew|pudding|biscuit|pancake|sandwich|pizza|pasta|coffee|tea|juice|cocktail|fried|grilled|roast(ed)?|marinated|confection)\b/i;
 const NOT_A_DISH = /\b(restaurant|chef|restaurateur|film|series|album|song|novel|cuisine of|culinary traditions|cooking style|cooking technique|oven|spice mixture|list of|topics referred|cultivar|company|brand|chain)\b/i;
 const MAIN = new Set(['chicken', 'mutton', 'lamb', 'goat', 'beef', 'pork', 'fish', 'prawn', 'shrimp', 'crab', 'egg', 'paneer', 'tofu', 'mushroom', 'duck', 'turkey']);
 const MIME = { 'image/jpeg': '.jpg', 'image/png': '.png', 'image/webp': '.webp' };
+
+const MAX_PHOTO_BYTES = 4 * 1024 * 1024;
+// Reads a response body, stopping as soon as it passes the limit rather than after holding it all.
+export async function readLimited(res, max = MAX_PHOTO_BYTES) {
+  if (Number(res.headers.get('content-length')) > max) throw new Error('Image too large');
+  const chunks = [];
+  let size = 0;
+  for await (const chunk of res.body) {
+    size += chunk.length;
+    if (size > max) throw new Error('Image too large');
+    chunks.push(Buffer.from(chunk));
+  }
+  return Buffer.concat(chunks);
+}
 
 const pause = (ms) => new Promise((r) => setTimeout(r, ms));
 // Wikimedia limits bursts of requests (429); wait as asked and try again a few times.
@@ -65,8 +79,7 @@ export function createPhotos(dir) {
     const res = await politeFetch(url, 20000);
     const type = (res.headers.get('content-type') || '').split(';')[0];
     if (!res.ok || !MIME[type]) throw new Error(`Image download failed (${res.status} ${type})`);
-    const body = Buffer.from(await res.arrayBuffer());
-    if (body.length > 4 * 1024 * 1024) throw new Error('Image too large');
+    const body = await readLimited(res);
     const file = createHash('sha1').update(url).digest('hex').slice(0, 20) + MIME[type];
     mkdirSync(dir, { recursive: true });
     if (!existsSync(path.join(dir, file))) writeFileSync(path.join(dir, file), body);

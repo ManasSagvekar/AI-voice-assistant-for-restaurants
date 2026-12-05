@@ -17,8 +17,11 @@ const PENDING_MS = 2 * 60e3;
 
 export function createAssistant(store) {
   const stamps = new Map(); // table -> command timestamps (per table session)
-  const pending = new Map(); // table -> { type: 'confirm' | 'upsell' | 'size', itemId?, queue?, cartKey, at }
-  const offered = new Set(); // tables already offered a pairing for the current order
+  // The question each table's assistant is waiting on ({ type: 'confirm' | 'upsell' | 'size', itemId?,
+  // queue?, cartKey, at }) and whether it has offered a pairing for the current order. Both live in the
+  // database, so a guest's "yes" still counts after the server restarts.
+  const pending = { get: (t) => store.assistantPending(t), set: (t, v) => store.setAssistantPending(t, v), delete: (t) => store.setAssistantPending(t, null) };
+  const offered = { has: (t) => store.assistantOffered(t), add: (t) => store.setAssistantOffered(t, true) };
 
   function usage(table) {
     const t = Date.now();
@@ -27,9 +30,9 @@ export function createAssistant(store) {
     return { used: list.length, limit: RATE_LIMIT, resetsAt: list.length ? list[0] + RATE_WINDOW : null };
   }
   // Called whenever an order is sent or the table is reset, by any route.
-  const forget = (table) => { pending.delete(table); offered.delete(table); };
+  const forget = (table) => store.forgetAssistant(table);
   // Called when this computer switches restaurant.
-  const reset = () => { stamps.clear(); pending.clear(); offered.clear(); };
+  const reset = () => stamps.clear();
 
   const cartKey = (table) => JSON.stringify(store.cart(table).map((l) => [l.itemId, l.qty, l.mods, l.size]));
 

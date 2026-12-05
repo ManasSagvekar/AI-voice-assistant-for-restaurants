@@ -27,9 +27,13 @@ export function createWhisper(root) {
       return console.log('  Voice:             browser speech recognition (Whisper not installed, see README)');
     }
     const port = new URL(url).port || '8765';
-    child = spawn(python, [path.join(root, 'whisper-service', 'server.py')], {
-      env: { ...process.env, WHISPER_PORT: port, PYTHONUNBUFFERED: '1' }, stdio: ['ignore', 'inherit', 'inherit'],
-    });
+    // A broken install must not stop the restaurant: spawn can throw or report the failure later.
+    try {
+      child = spawn(python, [path.join(root, 'whisper-service', 'server.py')], {
+        env: { ...process.env, WHISPER_PORT: port, PYTHONUNBUFFERED: '1' }, stdio: ['ignore', 'inherit', 'inherit'],
+      });
+    } catch (e) { return console.error(`[whisper] Could not start: ${e.message}`); }
+    child.on('error', (e) => { console.error(`[whisper] Could not start: ${e.message}`); child = null; });
     child.on('exit', (code) => { if (child) console.log(`[whisper] stopped (exit ${code}); tablets will use browser speech recognition`); child = null; info = null; });
     for (const sig of ['SIGINT', 'SIGTERM']) process.once(sig, () => { stop(); process.exit(0); });
     process.once('exit', stop);

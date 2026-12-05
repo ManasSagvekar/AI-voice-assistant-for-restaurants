@@ -1,6 +1,6 @@
-# Restaurant Voice Assistant
+# Crisp: Restaurant Voice Assistant
 
-A restaurant ordering system with a voice-enabled guest tablet, a live staff dashboard, and an optional super-admin portal for restaurant accounts and licensing.
+Crisp is a restaurant ordering system with a voice-enabled guest tablet, a live staff dashboard, and an optional super-admin portal for restaurant accounts and licensing.
 
 ## What’s included
 
@@ -38,7 +38,7 @@ npm run build
 npm start
 ```
 
-Open [http://localhost:3000](http://localhost:3000). In standalone mode, the default staff PIN is `1801`; set a private `STAFF_PIN` before using the app beyond local development.
+Open [http://localhost:3000](http://localhost:3000). In standalone mode, a random staff PIN is printed the first time the server starts, once only. To choose your own, set `STAFF_PIN`.
 
 Copy `Voice-assistant/.env.example` to `Voice-assistant/.env` to configure the server. Common settings include:
 
@@ -55,7 +55,7 @@ The complete settings list and Whisper installation steps are in [`Voice-assista
 
 ## Run the Admin app
 
-The Admin app requires a Supabase project and its migrations. Apply the SQL files in [`supabase/migrations/`](./supabase/migrations/) **in filename order**, then configure the app:
+The Admin app requires a Supabase project and its migrations. Apply the SQL files in [`supabase/migrations/`](./supabase/migrations/) **in filename order** (apply `20261109000000_close_login_email.sql` only once computers have `ADMIN_URL` set), then configure the app:
 
 ```sh
 cd Admin
@@ -78,9 +78,14 @@ Open [http://localhost:3100/admin](http://localhost:3100/admin). For welcome ema
 1. Apply the Supabase migrations and configure the Admin app as described above.
 2. In Admin, onboard a restaurant. It chooses its own password from a single-use link.
 3. In `Voice-assistant/.env`, set `SUPABASE_URL` and `SUPABASE_ANON_KEY` to the **same** Supabase project. The Voice Assistant must only use the anon key; do not put the service role key there.
-4. Start the Voice Assistant and connect it with the restaurant credentials. Staff then use the restaurant’s configured PIN.
+4. Set `ADMIN_URL` in `Voice-assistant/.env` to the Admin app's address, ending in `/admin`, so the computer signs in through Admin. `npm run dev` from the workspace folder sets this for you.
+5. Start the Voice Assistant and connect it with the restaurant credentials. Staff then use the restaurant’s configured PIN.
 
 Orders, bills, and restaurant data remain in the Voice Assistant’s local SQLite database. Supabase is used for account/licensing status and usage counts.
+
+## Security
+
+[`SECURITY.md`](./SECURITY.md) lists the threats that were tested, the results, the risks that remain, and the steps to take before launch.
 
 ## Tests and checks
 

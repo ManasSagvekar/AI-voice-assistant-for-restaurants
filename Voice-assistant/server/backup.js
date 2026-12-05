@@ -5,14 +5,16 @@
 import { copyFileSync, mkdirSync, readdirSync, rmSync } from 'node:fs';
 import path from 'node:path';
 
-const NAME = /^flavoria-\d{4}-\d{2}-\d{2}-\d{6}\.db$/;
+// Backups made before the app was named Crisp start with flavoria-; both kinds are kept and pruned.
+const NAME = /^(crisp|flavoria)-\d{4}-\d{2}-\d{2}-\d{6}\.db$/;
+const stamp = (f) => f.replace(/^\D+/, '');
 
 export function createBackups(store, { dir: dirOption, copyDir: copyOption, keep = 14, hour = 3 }) {
   const resolve = (d) => (typeof d === 'function' ? d() : d);
   const last = () => { try { return JSON.parse(store.setting('last_backup') || 'null'); } catch { return null; } };
 
   function prune(folder) {
-    const files = readdirSync(folder).filter((f) => NAME.test(f)).sort().reverse();
+    const files = readdirSync(folder).filter((f) => NAME.test(f)).sort((a, b) => stamp(b).localeCompare(stamp(a)));
     for (const f of files.slice(keep)) rmSync(path.join(folder, f), { force: true });
   }
 
@@ -24,7 +26,7 @@ export function createBackups(store, { dir: dirOption, copyDir: copyOption, keep
       mkdirSync(dir, { recursive: true });
       const d = new Date();
       const p = (n) => String(n).padStart(2, '0');
-      const name = `flavoria-${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}.db`;
+      const name = `crisp-${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}.db`;
       const file = path.join(dir, name);
       store.backupTo(file);
       prune(dir);

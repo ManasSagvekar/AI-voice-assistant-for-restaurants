@@ -1,5 +1,5 @@
 {
-  "name": "flavoria-table-assistant",
+  "name": "crisp-table-assistant",
   "version": "2.0.0",
   "private": true,
   "description": "Two front-end apps, customer-app and staff-app, sharing one backend server and live database.",
@@ -17,7 +17,7 @@
   "devDependencies": {
     "@ricky0123/vad-web": "0.0.31",
     "@tesseract.js-data/eng": "1.0.0",
-    "esbuild": "0.21.5",
+    "esbuild": "0.28.2",
     "onnxruntime-web": "1.31.1",
     "pdfjs-dist": "4.10.38",
     "react": "18.3.1",

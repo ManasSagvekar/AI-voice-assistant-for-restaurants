@@ -9,7 +9,7 @@ import { billAmounts, DEFAULT_BILLING, priceLine, setMenuMeta, totals, validateC
 import { parseMenuText } from '../shared/menuparse.js';
 
 function withStore(run) {
-  const directory = mkdtempSync(path.join(tmpdir(), 'tazte-ordering-test-'));
+  const directory = mkdtempSync(path.join(tmpdir(), 'crisp-ordering-test-'));
   const store = createStore(path.join(directory, 'restaurant.db'));
   try {
     return run(store);
@@ -148,7 +148,7 @@ test('a table can be held by one device at a time, until staff release it', () =
 });
 
 test('a database from before sizes and service charges upgrades in place', () => {
-  const directory = mkdtempSync(path.join(tmpdir(), 'tazte-upgrade-test-'));
+  const directory = mkdtempSync(path.join(tmpdir(), 'crisp-upgrade-test-'));
   const file = path.join(directory, 'restaurant.db');
   let store = createStore(file);
   try {

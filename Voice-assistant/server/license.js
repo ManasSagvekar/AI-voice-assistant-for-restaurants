@@ -15,12 +15,13 @@
 // connect. onRestaurant(id) is told which restaurant's data to use (null when signed out).
 //
 // Without SUPABASE_URL and SUPABASE_ANON_KEY it runs standalone, always active, with the local STAFF_PIN.
+import { randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
 import { createSupabase, SupabaseError } from './supabase.js';
 
 const POLL_MS = 10000;
 const OFFLINE_AFTER_MS = 45000; // no answer for this long counts as offline (shown to staff only)
 
-export function createLicense(store, { url, anonKey, name = 'Restaurant', onBlock = () => {}, onRestaurant = () => {} }) {
+export function createLicense(store, { url, anonKey, name = 'Restaurant', adminUrl = '', onBlock = () => {}, onRestaurant = () => {} }) {
   if (!url || !anonKey) {
     const standalone = { state: 'standalone', active: true, linked: true, name, offline: false, usage: 'ok' };
     return { licensed: false, status: () => standalone, start() {}, useVoice: async () => ({ ok: true, status: standalone }) };
@@ -34,6 +35,17 @@ export function createLicense(store, { url, anonKey, name = 'Restaurant', onBloc
   let lastError = '';
 
   const linked = () => !!store.setting('license_refresh_token');
+
+  // The latest time this computer has seen, kept on disk, so winding the clock back can't revive an
+  // expired plan. A fresh answer from Supabase resets it, in case the clock had been set too far ahead.
+  let latest = Number(store.setting('license_clock')) || 0;
+  let savedAt = 0;
+  function clock() {
+    const now = Date.now();
+    if (now > latest) latest = now;
+    if (now - savedAt > 60000 || now < savedAt) { savedAt = now; store.setting('license_clock', String(latest)); }
+    return latest;
+  }
 
   function saveSession(s) {
     session = { token: s.access_token, expiresAt: Date.now() + s.expires_in * 1000 };
@@ -53,8 +65,9 @@ export function createLicense(store, { url, anonKey, name = 'Restaurant', onBloc
     if (!linked()) return { state: 'unlinked', active: false, linked: false, name, offline: false, usage: 'ok' };
     if (!access) return { state: 'offline', active: false, linked: true, name, offline: true, usage: 'ok' };
     // The last answer stands while Supabase can't be reached; the plan's end date is still enforced here.
-    const offline = Date.now() - access.checkedAt > OFFLINE_AFTER_MS;
-    const expired = !access.subscription_expires_at || Date.parse(access.subscription_expires_at) <= Date.now();
+    const now = clock();
+    const offline = now - access.checkedAt > OFFLINE_AFTER_MS;
+    const expired = !access.subscription_expires_at || Date.parse(access.subscription_expires_at) <= now;
     const active = !!access.allowed && !expired;
     const state = active ? 'active' : expired ? 'expired' : access.reason || 'suspended';
     // 'warn' from 80% of the voice limit, 'throttled' at the limit, for the rest of the window.
@@ -68,6 +81,7 @@ export function createLicense(store, { url, anonKey, name = 'Restaurant', onBloc
     wasActive = s.active;
   }
   function setAccess(a) {
+    if (a) { latest = Date.now(); savedAt = 0; }
     access = a ? { ...a, checkedAt: Date.now() } : null;
     store.setting('license_access', JSON.stringify(access));
     notify();
@@ -76,6 +90,7 @@ export function createLicense(store, { url, anonKey, name = 'Restaurant', onBloc
   function unlink(why) {
     console.log(`[license] Device unlinked: ${why}.`);
     store.setting('license_refresh_token', '');
+    store.setting('staff_pin_cache', '');
     session = null;
     setAccess(null);
   }
@@ -97,13 +112,25 @@ export function createLicense(store, { url, anonKey, name = 'Restaurant', onBloc
 
   // Errors marked userFacing are about the credentials; anything else is configuration or network.
   const refuse = (status, message) => Object.assign(new SupabaseError(status, message), { userFacing: true });
-  async function link(username, password) {
-    const email = await sb.rpc('login_email', { p_username: username });
-    if (!email) throw refuse(401, 'That username or password is not correct.');
-    let s;
-    try { s = await sb.signIn(email, password); } catch (e) {
-      throw e.status === 400 ? refuse(401, 'That username or password is not correct.') : e;
+  // A session for this username and password, or null. With ADMIN_URL the Admin app does the lookup, so
+  // an owner's email is never handed to whoever asks for a username.
+  async function signInAs(username, password) {
+    if (adminUrl) {
+      const r = await fetch(`${adminUrl.replace(/\/+$/, '')}/api/restaurant-session`, {
+        method: 'POST', body: JSON.stringify({ username, password }), headers: { 'Content-Type': 'application/json' }, signal: AbortSignal.timeout(15000),
+      });
+      if (r.status === 401) return null;
+      if (r.status === 429) throw refuse(429, 'Too many attempts. Wait a minute and try again.');
+      if (!r.ok) throw new SupabaseError(r.status, `admin app ${r.status}`);
+      return r.json();
     }
+    const email = await sb.rpc('login_email', { p_username: username });
+    if (!email) return null;
+    try { return await sb.signIn(email, password); } catch (e) { if (e.status === 400) return null; throw e; }
+  }
+  async function link(username, password) {
+    const s = await signInAs(username, password);
+    if (!s) throw refuse(401, 'That username or password is not correct.');
     const a = await sb.rpc('restaurant_access', {}, s.access_token);
     if (!a) throw refuse(403, 'That account is not a restaurant account.');
     saveSession(s);
@@ -114,10 +141,8 @@ export function createLicense(store, { url, anonKey, name = 'Restaurant', onBloc
 
   // Whether these are the username and password of the restaurant this computer is signed in to.
   async function isOwner(username, password) {
-    const email = await sb.rpc('login_email', { p_username: username });
-    if (!email) return false;
-    let s;
-    try { s = await sb.signIn(email, password); } catch (e) { if (e.status === 400) return false; throw e; }
+    const s = await signInAs(username, password);
+    if (!s) return false;
     const a = await sb.rpc('restaurant_access', {}, s.access_token);
     sb.signOut(s.access_token).catch(() => {}); // this check needs no session of its own
     return !!a && !!access && a.restaurant_id === access.restaurant_id;
@@ -130,10 +155,43 @@ export function createLicense(store, { url, anonKey, name = 'Restaurant', onBloc
     if (s) await sb.signOut(s.token).catch(() => {});
   }
 
+  // The PIN is checked by Supabase. Each PIN it accepts is remembered here as a salted scrypt hash, so
+  // staff can still sign in while the internet is down: for up to PIN_OFFLINE_MS since that PIN was
+  // last accepted online, and only while the plan is still active. A PIN changed in the admin app
+  // replaces it at the next online sign-in.
+  const PIN_OFFLINE_MS = 14 * 864e5;
+  const pinHash = (pin, salt) => scryptSync(pin, Buffer.from(salt, 'hex'), 32).toString('hex');
+  function rememberPin(pin) {
+    const salt = randomBytes(16).toString('hex');
+    store.setting('staff_pin_cache', JSON.stringify({ salt, hash: pinHash(pin, salt), at: Date.now() }));
+  }
+  // The remembered PIN, while it may still be used offline.
+  function cachedPin() {
+    let c = null;
+    try { c = JSON.parse(store.setting('staff_pin_cache') || 'null'); } catch { /* none */ }
+    return c && c.salt && c.hash && clock() - c.at <= PIN_OFFLINE_MS && status().active ? c : null;
+  }
+  function cachedPinOk(pin) {
+    const c = cachedPin();
+    return !!c && timingSafeEqual(Buffer.from(pinHash(pin, c.salt), 'hex'), Buffer.from(c.hash, 'hex'));
+  }
   async function verifyPin(pin) {
     if (typeof pin !== 'string' || !/^\d{6}$/.test(pin)) return false;
-    const ok = (await sb.rpc('verify_staff_pin', { p_pin: pin }, await token())) === true;
-    if (!ok) check(); // a refusal can also mean the service was just suspended
+    let ok;
+    try { ok = (await sb.rpc('verify_staff_pin', { p_pin: pin }, await token())) === true; } catch (e) {
+      // Supabase can't be reached (status 0) or is failing (5xx): fall back to the remembered PIN.
+      if ((!(e instanceof SupabaseError) || e.status === 0 || e.status >= 500) && cachedPin()) {
+        const offline = cachedPinOk(pin);
+        if (offline) console.log('[license] Staff signed in offline with the remembered PIN.');
+        return offline;
+      }
+      throw e;
+    }
+    if (ok) rememberPin(pin);
+    else {
+      if (cachedPinOk(pin)) store.setting('staff_pin_cache', ''); // the PIN was changed in the admin app
+      check(); // a refusal can also mean the service was just suspended
+    }
     return ok;
   }
 

@@ -42,6 +42,7 @@ export const Icon = ({ name, className = 'w-5 h-5' }) => {
     kitchen: <><path d="M6 14h12v6H6Z" /><path d="M6 14a4 4 0 0 1-1.5-7.7A4 4 0 0 1 12 4a4 4 0 0 1 7.5 2.3A4 4 0 0 1 18 14" /></>,
     phone: <><rect x="7" y="2" width="10" height="20" rx="2" /><path d="M11 18h2" /></>,
     link: <><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1" /><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1" /></>,
+    lock: <><rect x="5" y="11" width="14" height="9" rx="2" /><path d="M8 11V8a4 4 0 0 1 8 0v3" /></>,
     clock: <><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></>,
   }[name];
   return <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" className={className} aria-hidden="true">{p}</svg>;
@@ -192,14 +193,17 @@ export function useLive(url) {
   const [online, setOnline] = useState(true);
   const [now, setNow] = useState(Date.now());
   const skew = useRef(0);
+  const menuRef = useRef(null);
   useEffect(() => {
     if (!url) return;
     const es = new EventSource(url);
     es.addEventListener('snapshot', (e) => {
       const d = JSON.parse(e.data);
       skew.current = d.now - Date.now();
-      if (d.meta) setMenuMeta(d.meta); // currency and menu sections, before anything renders a price
-      setSnap(d); setOnline(true);
+      // The server sends the menu only when it changes; other snapshots keep the last one.
+      if (d.menu) menuRef.current = { menu: d.menu, meta: d.meta };
+      if (d.meta) setMenuMeta(d.meta); // currency, menu sections and extras, before anything renders a price
+      setSnap({ ...menuRef.current, ...d }); setOnline(true);
     });
     es.onerror = () => { setOnline(false); serviceChanged(); };
     return () => es.close();

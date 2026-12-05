@@ -1,4 +1,4 @@
-// Flavoria "backend" engine: menu data, pricing, guardrails, intent parser, schema validator.
+// Crisp "backend" engine: menu data, pricing, guardrails, intent parser, schema validator.
 // Everything here is pure so it can move server-side unchanged.
 
 export const IDLE_LIMIT = 90;          // seconds of inactivity before a session resets
@@ -37,11 +37,13 @@ const allergensIn = (t) => ALLERGEN_KEYS.filter((k) => ALLERGENS[k].re.test(t));
 export const CURRENCIES = { USD: '$', AED: 'AED ', INR: '₹', EUR: '€', GBP: '£', SAR: 'SAR ', QAR: 'QAR ', KWD: 'KWD ', OMR: 'OMR ', BHD: 'BHD ', SGD: 'S$', MYR: 'RM ', PKR: 'Rs ' };
 // Rates are percentages. taxIncluded: menu prices already contain the tax (VAT-inclusive menus).
 export const DEFAULT_BILLING = { taxRate: 0, taxLabel: 'Tax', taxIncluded: false, serviceRate: 0, address: '', taxId: '', footer: '' };
-const menuMeta = { currency: 'USD', sections: [], billing: DEFAULT_BILLING };
-export function setMenuMeta({ currency, sections, billing } = {}) {
-  if (CURRENCIES[currency]) menuMeta.currency = currency;
+// modifiers: the owner's own settings ({ key: { on, price } }), or null until they save any.
+const menuMeta = { currency: 'USD', sections: [], billing: DEFAULT_BILLING, modifiers: null };
+export function setMenuMeta({ currency, sections, billing, modifiers } = {}) {
+  if (typeof currency === 'string' && Object.hasOwn(CURRENCIES, currency)) menuMeta.currency = currency;
   if (Array.isArray(sections)) menuMeta.sections = sections;
   if (billing) menuMeta.billing = { ...DEFAULT_BILLING, ...billing };
+  if (modifiers !== undefined) menuMeta.modifiers = modifiers && typeof modifiers === 'object' ? modifiers : null;
 }
 export const currency = () => menuMeta.currency;
 export const billing = () => menuMeta.billing;
@@ -73,7 +75,9 @@ export function menuCategories(menu) {
   ];
 }
 
-// Modifier catalogue. Surcharges live here, server-side, never in user text.
+// Modifier catalogue. The prices below are the defaults for a US-dollar menu; each restaurant sets
+// its own price (in its own currency) and switches modifiers on or off in the staff dashboard.
+// Surcharges are decided server-side, never from what a guest says.
 export const MODIFIERS = {
   extra_cheese: { label: 'Extra cheese', price: 2.5, re: /\b(extra|more|double) (cheese|parmesan|parm)\b/ },
   truffle: { label: 'Shaved truffle', price: 6, re: /\b(shaved truffle|truffle shavings?|extra truffle|add truffle)\b/ },
@@ -105,8 +109,24 @@ const CATEGORY_MODS = {
   desserts: ['no_nuts', 'dairy_free'],
   beverages: ['no_ice', 'less_sugar', 'oat_milk', 'extra_shot'],
 };
+// Sections from an imported menu aren't any of the categories above, so their dishes take the
+// preparation requests that suit any dish.
+const ANY_DISH_MODS = ['no_garlic', 'no_onion', 'dairy_free', 'no_nuts', 'extra_spicy', 'mild', 'sauce_side'];
+// Saved setting first. Without one, a free modifier is on, and a priced one only on a US-dollar menu,
+// because its default price means nothing in another currency.
+export function modifierOn(key) {
+  const saved = menuMeta.modifiers && menuMeta.modifiers[key];
+  if (saved) return saved.on !== false;
+  return !MODIFIERS[key].price || menuMeta.currency === 'USD';
+}
+export function modPrice(key) {
+  const saved = menuMeta.modifiers && menuMeta.modifiers[key];
+  return saved && typeof saved.price === 'number' ? saved.price : MODIFIERS[key] ? MODIFIERS[key].price : 0;
+}
+// Every modifier with its current setting, for the staff dashboard.
+export const modifierSettings = () => Object.keys(MODIFIERS).map((key) => ({ key, label: MODIFIERS[key].label, on: modifierOn(key), price: modPrice(key), priced: MODIFIERS[key].price > 0 }));
 export const allowedMods = (item) =>
-  (CATEGORY_MODS[item.category] || []).concat(item.doneness ? ['medium_rare', 'medium', 'well_done'] : []);
+  (CATEGORY_MODS[item.category] || ANY_DISH_MODS).concat(item.doneness ? ['medium_rare', 'medium', 'well_done'] : []).filter(modifierOn);
 
 const ALL_MEALS = ['breakfast', 'lunch', 'dinner'];
 const LD = ['lunch', 'dinner'];
@@ -156,12 +176,27 @@ export function sizeIn(item, text) {
 export function priceLine(menu, line) {
   const item = menu.find((m) => m.id === line.itemId);
   if (!item) return { unit: 0, modsTotal: 0, total: 0 };
-  const modsTotal = (line.mods || []).reduce((s, k) => s + ((MODIFIERS[k] && MODIFIERS[k].price) || 0), 0);
+  const modsTotal = money2((line.mods || []).reduce((s, k) => s + modPrice(k), 0));
   const size = sizeOf(item, line.size);
-  const unit = (size ? size.price : item.price) + modsTotal;
-  return { unit, modsTotal, total: unit * line.qty };
+  const unit = money2((size ? size.price : item.price) + modsTotal);
+  return { unit, modsTotal, total: money2(unit * line.qty) };
 }
+// Amounts are kept to the cent (paise), worked out in whole cents so float error can't creep in.
 const money2 = (n) => Math.round(n * 100) / 100;
+// A total shared n ways, to the cent: the leftover cents go to the first shares, so the shares
+// always add up to the total (1000 three ways is 333.34 + 333.33 + 333.33).
+export function splitShares(total, n) {
+  const cents = Math.round(total * 100);
+  const base = Math.floor(cents / n);
+  return Array.from({ length: n }, (_, i) => (base + (i < cents - base * n ? 1 : 0)) / 100);
+}
+// "₹500.00" (or "₹500.00 each") when even, otherwise "₹333.34 + 2 × ₹333.33".
+export function describeSplit(total, n, { each = false } = {}) {
+  const shares = splitShares(total, n);
+  if (shares[0] === shares[n - 1]) return `${fmt(shares[0])}${each ? ' each' : ''}`;
+  const more = shares.filter((s) => s === shares[0]).length;
+  return `${more > 1 ? `${more} × ` : ''}${fmt(shares[0])} + ${n - more > 1 ? `${n - more} × ` : ''}${fmt(shares[n - 1])}`;
+}
 // Service charge, then tax on food and service together. With tax-inclusive prices the tax is shown
 // but not added on top.
 export function billAmounts(subtotal, b = menuMeta.billing) {
