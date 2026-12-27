@@ -23,14 +23,14 @@ export function TablesView({ state, now, dispatch, toast, printBill, onSettle })
           <article key={t} className={'glass rounded-2xl p-4 flex flex-col gap-1.5 ' + (reqs.length ? 'shadow-[0_0_0_3px_rgba(200,149,71,0.35)]' : '')}>
             <div className="flex items-center justify-between">
               <span className="font-serif text-xl">{tableName(t)}</span>
-              <span className={'text-xs font-semibold rounded-full px-2.5 py-1 ' + (occupied ? 'bg-[#FBEAE6] text-[#8A2E1C]' : 'bg-[#E8F3EC] text-veg')}>
+              <span className={'text-xs font-semibold rounded-full px-2.5 py-1 ' + (occupied ? 'bg-danger-wash text-danger-dark' : 'bg-veg-wash text-veg')}>
                 {occupied ? 'Occupied' : 'Available'}
               </span>
             </div>
             {seatedFor !== null && <p className="text-[13px] text-ink flex items-center gap-1"><Icon name="clock" className="w-3.5 h-3.5 text-gold-dark" />Seated {Math.floor(seatedFor / 60000)} min</p>}
             <p className="text-[13px] text-muted">{inCart ? `${inCart} item${inCart === 1 ? '' : 's'} being chosen` : 'Nothing in the cart'}</p>
             <p className="text-[13px] text-muted">{orders.length ? `${orders.length} order${orders.length === 1 ? '' : 's'} in progress` : 'No open orders'}</p>
-            {reqs.length > 0 && <p className="text-[13px] font-medium text-[#8A2E1C]">{reqs.map((r) => (r.type === 'bill' ? 'Bill requested' : 'Server called')).join(' · ')} · waiting {mmss(waitingFor)}</p>}
+            {reqs.length > 0 && <p className="text-[13px] font-medium text-danger-dark">{reqs.map((r) => (r.type === 'bill' ? 'Bill requested' : 'Server called')).join(' · ')} · waiting {mmss(waitingFor)}</p>}
             <div className="flex items-center justify-between mt-2">
               <span className="text-[13px] text-muted">Table status</span>
               <Switch id={`occupancy-${t}`} on={occupied} label={`${tableName(t)} occupied`} onChange={async () => {
@@ -43,7 +43,7 @@ export function TablesView({ state, now, dispatch, toast, printBill, onSettle })
                 ? <span className="text-muted">Tablet seen {ago(now - state.claims[t].lastSeen)}</span>
                 : <span className="text-muted">No tablet yet</span>}
               {state.claims && state.claims[t] && (
-                <button className="text-muted hover:text-[#B5462E]" onClick={async () => {
+                <button className="text-muted hover:text-danger" onClick={async () => {
                   if (!window.confirm(`Release ${tableName(t)} from its tablet? The next device to open this table takes it over.`)) return;
                   if (await dispatch({ type: 'RELEASE_TABLE', table: t })) toast(`${tableName(t)} released.`);
                 }}>Release</button>
@@ -75,7 +75,7 @@ export function BillingCard({ meta, dispatch, toast }) {
   const [form, setForm] = useState(saved);
   useEffect(() => setForm(saved), [JSON.stringify(saved)]); // eslint-disable-line react-hooks/exhaustive-deps
   const up = (patch) => setForm((f) => ({ ...f, ...patch }));
-  const field = 'w-full bg-sand rounded-lg px-2 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-gold/50';
+  const field = 'w-full bg-sand rounded-lg px-2 py-1.5 text-sm focus:ring-2 focus:ring-gold/50';
   const save = async (e) => {
     e.preventDefault();
     const body = { ...form, taxRate: Number(form.taxRate) || 0, serviceRate: Number(form.serviceRate) || 0 };
@@ -89,7 +89,7 @@ export function BillingCard({ meta, dispatch, toast }) {
         <label className="block"><span className="text-[12px] text-muted block mb-1">Tax rate %</span><input value={form.taxRate} inputMode="decimal" onChange={(e) => up({ taxRate: e.target.value.replace(/[^0-9.]/g, '') })} className={field} /></label>
         <label className="block"><span className="text-[12px] text-muted block mb-1">Service charge %</span><input value={form.serviceRate} inputMode="decimal" onChange={(e) => up({ serviceRate: e.target.value.replace(/[^0-9.]/g, '') })} className={field} /></label>
       </div>
-      <label className="flex items-center gap-2 text-sm cursor-pointer"><input type="checkbox" className="w-4 h-4 accent-[#2E7D4F]" checked={form.taxIncluded} onChange={() => up({ taxIncluded: !form.taxIncluded })} />Menu prices already include this tax</label>
+      <label className="flex items-center gap-2 text-sm cursor-pointer"><input type="checkbox" className="w-4 h-4 accent-veg" checked={form.taxIncluded} onChange={() => up({ taxIncluded: !form.taxIncluded })} />Menu prices already include this tax</label>
       <div className="grid sm:grid-cols-2 gap-3">
         <label className="block"><span className="text-[12px] text-muted block mb-1">Address on the bill</span><input value={form.address} maxLength={200} onChange={(e) => up({ address: e.target.value })} className={field} /></label>
         <label className="block"><span className="text-[12px] text-muted block mb-1">Tax number (TRN, GSTIN…)</span><input value={form.taxId} maxLength={40} onChange={(e) => up({ taxId: e.target.value })} className={field} /></label>
@@ -98,7 +98,7 @@ export function BillingCard({ meta, dispatch, toast }) {
       <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 items-end">
         <label className="block"><span className="text-[12px] text-muted block mb-1">Invoice number prefix</span><input value={form.invoicePrefix || ''} maxLength={6} onChange={(e) => up({ invoicePrefix: e.target.value.toUpperCase().replace(/[^A-Z0-9-]/g, '') })} placeholder="e.g. SR" className={field} /></label>
         <label className="block"><span className="text-[12px] text-muted block mb-1">SAC code (GST)</span><input value={form.sac || ''} maxLength={10} inputMode="numeric" onChange={(e) => up({ sac: e.target.value.replace(/\D/g, '') })} placeholder="996331" className={field} /></label>
-        <label className="flex items-center gap-2 text-sm cursor-pointer pb-1.5"><input type="checkbox" className="w-4 h-4 accent-[#2E7D4F]" checked={!!form.taxSplit} onChange={() => up({ taxSplit: !form.taxSplit })} />Show as CGST + SGST</label>
+        <label className="flex items-center gap-2 text-sm cursor-pointer pb-1.5"><input type="checkbox" className="w-4 h-4 accent-veg" checked={!!form.taxSplit} onChange={() => up({ taxSplit: !form.taxSplit })} />Show as CGST + SGST</label>
       </div>
       <p className="text-[12px] text-muted">In India, most restaurants charge 5% GST (CGST 2.5% + SGST 2.5%), SAC code 996331. Invoices are numbered in order through each financial year, April to March, like {form.invoicePrefix || ''}2026-27/0001. Check your rate with your accountant.</p>
       <button className="btn-gold self-start py-2">Save</button>
@@ -139,9 +139,9 @@ export function SettleDialog({ table, requestId, amount, discount, printers, dis
           </div>
         </div>
         <label className="block"><span className="text-[12px] text-muted block mb-1">Tip (optional)</span>
-          <input value={tip} inputMode="decimal" onChange={(e) => setTip(e.target.value.replace(/[^0-9.]/g, ''))} placeholder="0" className="w-full bg-sand rounded-lg px-2 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-gold/50" />
+          <input value={tip} inputMode="decimal" onChange={(e) => setTip(e.target.value.replace(/[^0-9.]/g, ''))} placeholder="0" className="w-full bg-sand rounded-lg px-2 py-1.5 text-sm focus:ring-2 focus:ring-gold/50" />
         </label>
-        {hasPrinter && <label className="flex items-center gap-2 text-sm cursor-pointer"><input type="checkbox" className="w-4 h-4 accent-[#2E7D4F]" checked={receipt} onChange={() => setReceipt(!receipt)} />Print a receipt</label>}
+        {hasPrinter && <label className="flex items-center gap-2 text-sm cursor-pointer"><input type="checkbox" className="w-4 h-4 accent-veg" checked={receipt} onChange={() => setReceipt(!receipt)} />Print a receipt</label>}
         <div className="flex gap-2">
           <button className="btn-gold flex-1 justify-center disabled:opacity-40" disabled={!method || busy} onClick={confirm}>Mark paid</button>
           <button className="btn-outline" onClick={onClose}>Cancel</button>
@@ -181,9 +181,9 @@ export function ModifiersCard({ meta, dispatch, toast }) {
   };
   const row = (m) => (
     <label key={m.key} className="flex items-center gap-2 text-sm py-1">
-      <input type="checkbox" className="w-4 h-4 accent-[#2E7D4F]" checked={!!form[m.key]?.on} onChange={() => up(m.key, { on: !form[m.key]?.on })} />
+      <input type="checkbox" className="w-4 h-4 accent-veg" checked={!!form[m.key]?.on} onChange={() => up(m.key, { on: !form[m.key]?.on })} />
       <span className="flex-1 min-w-0">{m.label}</span>
-      {m.priced && <input aria-label={`${m.label} price`} value={form[m.key]?.price ?? ''} inputMode="decimal" onChange={(e) => up(m.key, { price: e.target.value.replace(/[^0-9.]/g, '') })} className="w-20 bg-sand rounded-lg px-2 py-1 text-sm text-right tabular-nums focus:outline-none focus:ring-2 focus:ring-gold/50" />}
+      {m.priced && <input aria-label={`${m.label} price`} value={form[m.key]?.price ?? ''} inputMode="decimal" onChange={(e) => up(m.key, { price: e.target.value.replace(/[^0-9.]/g, '') })} className="w-20 bg-sand rounded-lg px-2 py-1 text-sm text-right tabular-nums focus:ring-2 focus:ring-gold/50" />}
     </label>
   );
   return (
@@ -298,7 +298,7 @@ export function TableCountControl({ count, dispatch, toast }) {
       <div>
         <label htmlFor="table-count" className="label block mb-1.5">Number of tables</label>
         <input id="table-count" type="number" min="1" max="99" step="1" value={value}
-          onChange={(e) => setValue(e.target.value)} className="w-24 bg-white border border-line rounded-xl px-3 py-2 tabular-nums focus:outline-none focus:ring-2 focus:ring-gold/50" />
+          onChange={(e) => setValue(e.target.value)} className="w-24 bg-white border border-line rounded-xl px-3 py-2 tabular-nums focus:ring-2 focus:ring-gold/50" />
       </div>
       <button type="submit" disabled={saving || Number(value) === count} className="btn-gold py-2 disabled:bg-gold">
         {saving ? 'Saving…' : 'Save table count'}

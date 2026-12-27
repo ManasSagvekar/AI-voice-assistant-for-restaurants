@@ -5,7 +5,7 @@ export function Header({ alerts = 0, email }: { alerts?: number; email?: string 
   return (
     <header className="topbar">
       <div className="topbar-inner">
-        <Link href="/" className="brand">Restaurant Admin</Link>
+        <Link href="/" className="brand">Crisp Admin</Link>
         {alerts > 0 && (
           <a href="#alerts" className="alert-pill" aria-label={`${alerts} open alert${alerts === 1 ? '' : 's'}`}>
             <span className="dot" aria-hidden="true" />{alerts} alert{alerts === 1 ? '' : 's'}

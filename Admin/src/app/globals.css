@@ -3,7 +3,7 @@
   --surface: #ffffff;
   --surface-2: #f1f1ee;
   --text: #17181a;
-  --muted: #676a70;
+  --muted: #66665e; /* the same warm neutral as the backgrounds and lines, not a blue-grey */
   --line: #e3e3df;
   --accent: #2f5bea;
   --accent-text: #ffffff;
@@ -12,7 +12,9 @@
   --danger: #b42318;  --danger-bg: #fdeceb;
   --neutral-bg: #eeeeeb;
   --radius: 10px;
-  --shadow: 0 1px 2px rgb(0 0 0 / 0.05), 0 2px 8px rgb(0 0 0 / 0.04);
+  /* Shadows take the warm tint of the text colour, never plain black. */
+  --shadow-tint: 40 38 30;
+  --shadow: 0 1px 2px rgb(var(--shadow-tint) / 0.06), 0 2px 8px rgb(var(--shadow-tint) / 0.05);
   color-scheme: light;
 }
 @media (prefers-color-scheme: dark) {
@@ -41,10 +43,13 @@ body {
   color: var(--text);
   font: 14px/1.5 ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   -webkit-font-smoothing: antialiased;
+  hanging-punctuation: first last; /* opening quotes sit outside the text edge where the browser supports it */
 }
 h1 { font-size: 24px; margin: 8px 0 4px; letter-spacing: -0.01em; }
 h2 { font-size: 16px; margin: 0 0 8px; }
 code, .mono { font-family: ui-monospace, 'Cascadia Code', Consolas, monospace; }
+/* PINs, usernames and codes: a slashed zero can't be mistaken for the letter O. */
+code, .mono, .pin, .secret { font-variant-numeric: slashed-zero; font-feature-settings: "zero" 1; }
 a { color: inherit; }
 .muted { color: var(--muted); }
 .small { font-size: 12.5px; }
@@ -128,7 +133,7 @@ input[type='search'] { flex: 1; min-width: 200px; max-width: 360px; }
 .creds code { font-size: 15px; user-select: all; }
 
 .switch { position: relative; width: 38px; height: 22px; border-radius: 99px; border: none; background: var(--line); cursor: pointer; flex-shrink: 0; padding: 0; transition: background 0.15s; }
-.switch span { position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgb(0 0 0 / 0.25); transition: transform 0.15s; }
+.switch span { position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgb(var(--shadow-tint) / 0.3); transition: transform 0.15s; }
 .switch.on { background: var(--ok); }
 .switch.on span { transform: translateX(16px); }
 .switch:disabled { opacity: 0.5; cursor: wait; }
@@ -143,7 +148,7 @@ input[type='search'] { flex: 1; min-width: 200px; max-width: 360px; }
 .table-card { padding: 0; overflow: visible; }
 .toolbar { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; padding: 14px 16px; border-bottom: 1px solid var(--line); }
 .segmented { display: inline-flex; background: var(--surface-2); border-radius: 9px; padding: 3px; gap: 2px; flex-wrap: wrap; }
-.segmented button { border: none; background: transparent; color: var(--muted); font: inherit; font-weight: 550; padding: 5px 12px; border-radius: 7px; cursor: pointer; }
+.segmented button { white-space: nowrap; border: none; background: transparent; color: var(--muted); font: inherit; font-weight: 550; padding: 5px 12px; border-radius: 7px; cursor: pointer; }
 .segmented button[aria-pressed='true'] { background: var(--surface); color: var(--text); box-shadow: var(--shadow); }
 .segmented .count { font-variant-numeric: tabular-nums; opacity: 0.7; margin-left: 2px; }
 .segmented .has-flag .count { color: var(--danger); opacity: 1; font-weight: 700; }
@@ -172,7 +177,7 @@ input[type='search'] { flex: 1; min-width: 200px; max-width: 360px; }
 .more summary { list-style: none; }
 .more summary::-webkit-details-marker { display: none; }
 .more[open] summary { background: var(--surface-2); }
-.menu { position: absolute; right: 0; z-index: 5; margin-top: 6px; width: 260px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: 0 8px 24px rgb(0 0 0 / 0.12); padding: 12px; display: flex; flex-direction: column; gap: 8px; }
+.menu { position: absolute; right: 0; z-index: 5; margin-top: 6px; width: 260px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: 0 8px 24px rgb(var(--shadow-tint) / 0.14); padding: 12px; display: flex; flex-direction: column; gap: 8px; }
 .limit-form { display: flex; flex-direction: column; gap: 8px; padding-bottom: 10px; border-bottom: 1px solid var(--line); }
 .field.compact input { width: 100px; flex: none; }
 

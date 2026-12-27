@@ -8,7 +8,7 @@ import { useState, useEffect, tableName, modsText, Icon } from '../../client/ui.
 export const MeContext = React.createContext({ staff: null, can: () => false });
 export const ROLE_LABEL = { owner: 'Owner', manager: 'Manager', waiter: 'Waiter', kitchen: 'Kitchen' };
 
-const field = 'w-full bg-sand rounded-lg px-2 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-gold/50';
+const field = 'w-full bg-sand rounded-lg px-2 py-1.5 text-sm focus:ring-2 focus:ring-gold/50';
 function Modal({ label, onClose, children, wide }) {
   useEffect(() => {
     const esc = (e) => e.key === 'Escape' && onClose();
@@ -32,7 +32,7 @@ export function ApprovalDialog({ message, onDone }) {
       </div>
       <form onSubmit={(e) => { e.preventDefault(); if (pin) onDone(pin); }} className="flex flex-col gap-3">
         <input type="password" inputMode="numeric" autoFocus autoComplete="off" aria-label="Manager PIN" value={pin} onChange={(e) => setPin(e.target.value.replace(/\D/g, '').slice(0, 32))}
-          className="w-full bg-sand rounded-xl px-4 py-3 text-lg tracking-[0.4em] focus:outline-none focus:ring-2 focus:ring-gold/50" />
+          className="w-full bg-sand rounded-xl px-4 py-3 text-lg tracking-[0.4em] focus:ring-2 focus:ring-gold/50" />
         <div className="flex gap-2">
           <button className="btn-gold flex-1 justify-center disabled:opacity-40" disabled={!pin}>Approve</button>
           <button type="button" className="btn-outline" onClick={() => onDone(null)}>Cancel</button>
@@ -162,7 +162,7 @@ export function FailedPrints({ printers, orders, dispatch, onPrintHere }) {
   const failed = (printers && printers.failed) || [];
   if (!failed.length) return null;
   return (
-    <div className="max-w-[1400px] mx-auto mb-3 rounded-xl bg-[#FBEAE6] border border-[#E5B3A6] px-4 py-2.5 text-sm text-[#8A2E1C] flex flex-col gap-1.5" role="alert">
+    <div className="max-w-[1400px] mx-auto mb-3 rounded-xl bg-danger-wash border border-danger-line px-4 py-2.5 text-sm text-danger-dark flex flex-col gap-1.5" role="alert">
       {failed.slice(0, 4).map((f) => {
         const order = f.kind === 'kitchen' ? orders.find((o) => o.id === f.ref) : null;
         return (
@@ -171,7 +171,7 @@ export function FailedPrints({ printers, orders, dispatch, onPrintHere }) {
             <span className="flex-1 min-w-0">{f.title} didn't print: {f.error}.</span>
             {(order || f.kind === 'bill') && <button className="font-semibold underline" onClick={() => onPrintHere(f, order)}>Print here</button>}
             {order && <button className="font-semibold underline" onClick={() => dispatch({ type: 'PRINT_TICKET', id: order.id })}>Try again</button>}
-            <button className="text-[#8A2E1C]/70 hover:text-[#8A2E1C]" onClick={() => dispatch({ type: 'DISMISS_PRINT', id: f.id })} aria-label="Dismiss">✕</button>
+            <button className="text-danger-dark/70 hover:text-danger-dark" onClick={() => dispatch({ type: 'DISMISS_PRINT', id: f.id })} aria-label="Dismiss">✕</button>
           </div>
         );
       })}

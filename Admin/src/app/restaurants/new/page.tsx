@@ -3,7 +3,7 @@ import { requireAdmin } from '@/lib/auth';
 import { Header } from '@/components/Header';
 import { OnboardForm } from '@/components/OnboardForm';
 
-export const metadata = { title: 'Onboard restaurant · Restaurant Admin' };
+export const metadata = { title: 'Onboard restaurant' };
 
 export default async function NewRestaurantPage() {
   const user = await requireAdmin();

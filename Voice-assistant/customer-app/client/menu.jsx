@@ -102,7 +102,7 @@ export function ProductCard({ item, onAdd, onVoice }) {
         <DishImage item={item} className="transition duration-500 group-hover:scale-[1.03]" />
         <div className="absolute top-3 left-3 flex flex-wrap gap-1.5">
           {item.chefSpecial && <span className="tag bg-ink text-gold">{t.chefSpecial}</span>}
-          {item.isNew && <span className="tag bg-gold text-white">{t.isNew}</span>}
+          {item.isNew && <span className="tag bg-gold text-ink">{t.isNew}</span>}
         </div>
         {off && <div className="absolute inset-0 flex items-center justify-center"><span className="bg-white/95 text-ink text-xs tracking-[0.2em] uppercase px-3 py-1.5 rounded-full border border-line">{t.unavailable}</span></div>}
       </div>
@@ -129,7 +129,7 @@ export function ProductCard({ item, onAdd, onVoice }) {
             <button onClick={onVoice} disabled={off} title={`Say "Add ${item.name}"`} aria-label={`Order ${item.name} by voice`} className="w-9 h-9 rounded-full border border-line flex items-center justify-center text-gold-dark hover:border-gold disabled:opacity-40 disabled:cursor-not-allowed">
               <Icon name="mic" className="w-4 h-4" />
             </button>
-            <button onClick={onAdd} disabled={off} className="btn-gold py-2 px-4 text-sm disabled:bg-[#CFC6B8] disabled:cursor-not-allowed">{t.add}</button>
+            <button onClick={onAdd} disabled={off} className="btn-gold py-2 px-4 text-sm disabled:bg-line-dark disabled:cursor-not-allowed">{t.add}</button>
           </div>
         </div>
       </div>
@@ -161,7 +161,7 @@ export function Customizer({ item, onClose, onAdd, onAsk }) {
           {item.allergensChecked ? (
             <p className="text-xs text-ink mt-2 flex items-start gap-1.5"><Icon name="shield" className="w-4 h-4 text-veg shrink-0" />{allergens ? t.contains(allergens) : t.noAllergens}</p>
           ) : (
-            <div className="mt-2 rounded-xl bg-[#FFF4E5] border border-[#EBC88F] px-3 py-2 text-xs text-[#7A4B06] flex flex-wrap items-center justify-between gap-2">
+            <div className="mt-2 rounded-xl bg-amber-wash border border-amber-line px-3 py-2 text-xs text-amber-dark flex flex-wrap items-center justify-between gap-2">
               <span>{t.allergensUnchecked}</span>
               <button type="button" disabled={asked} onClick={() => { setAsked(true); onAsk(); }} className="font-semibold underline disabled:no-underline disabled:opacity-60">{asked ? t.serverOnWay : t.askAllergens}</button>
             </div>

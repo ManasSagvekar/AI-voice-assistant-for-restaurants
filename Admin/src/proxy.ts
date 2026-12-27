@@ -6,9 +6,10 @@ import { sessionCookieOptions } from '@/lib/sessionCookies';
 
 export async function proxy(request: NextRequest) {
   // Webhook and cron routes check their own signature or secret; they are never signed in. Nor are
-  // restaurants following a link to set their password, or anyone reading the legal pages.
+  // restaurants following a link to set their password, anyone reading the legal pages, or a chat app
+  // fetching the link preview image.
   const path = request.nextUrl.pathname;
-  if (path.startsWith('/api/') || path.startsWith('/set-password') || path === '/legal' || path.startsWith('/legal/')) return NextResponse.next();
+  if (path.startsWith('/api/') || path.startsWith('/set-password') || path === '/legal' || path.startsWith('/legal/') || path.startsWith('/opengraph-image')) return NextResponse.next();
   let response = NextResponse.next({ request });
   const supabase = createServerClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!, {
     cookieOptions: sessionCookieOptions,

@@ -219,6 +219,17 @@ What the assistant is waiting for at each table (a "yes" to send the order, a si
 
 **Live updates.** Every change sends each open screen a fresh snapshot over Server-Sent Events. The menu, the largest part, goes to a screen when it connects and again only when the menu or its settings change, so a busy room doesn't resend it to every tablet on every tap. When this computer switches restaurant, the previous restaurant's database closes 30 seconds later, after any request still using it has finished.
 
+## Look and feel
+
+Both apps follow a short set of rules so they look deliberate rather than templated:
+- **Colours** come only from the palette in `tailwind.config.cjs`: cream, paper, ink, muted, gold, line, and veg, danger and amber for states, each with `wash`/`line`/`dark` shades. Don't add one-off hex values. The only grey is `muted`.
+- **Readable text**: at least 4.5:1 contrast. Gold buttons use ink text, because white on gold is 2.7:1.
+- **Shadows** are tinted with the palette's warm ink, never plain black (also set in `tailwind.config.cjs`).
+- **Focus outlines** are never removed: a gold-dark ring shows where keyboard focus is (`client/tailwind.css`).
+- **Buttons** keep their label on one line. **No page scrolls sideways** at phone, tablet or desktop width. Wide tables scroll inside their own box, which must be `relative` so hidden labels stay inside it.
+- **No jumping**: web fonts load with `display=optional`, so the page never re-flows when they arrive late.
+- **Small details**: mono text uses a slashed zero, quoted phrases hang their opening quote outside the text edge, animations are short and switched off for people who ask for reduced motion, and errors say what's wrong in words.
+
 ## Project layout
 
 Two separate front-end apps share one backend:

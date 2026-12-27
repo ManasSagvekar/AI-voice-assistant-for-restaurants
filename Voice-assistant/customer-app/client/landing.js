@@ -1,7 +1,7 @@
 // Landing page: the account switcher (top right) and one link per configured table.
 
 const ACCOUNTS = {
-  guest: { initial: 'G', name: 'Guest', hi: 'Hi, Guest!', sub: 'Ordering from a table tablet', action: 'Choose your table', href: '#tables', avatar: 'bg-gold text-white' },
+  guest: { initial: 'G', name: 'Guest', hi: 'Hi, Guest!', sub: 'Ordering from a table tablet', action: 'Choose your table', href: '#tables', avatar: 'bg-gold text-ink' },
   restaurant: { initial: 'R', name: 'Restaurant', hi: 'Restaurant staff', sub: 'Dashboard access needs the staff PIN', action: 'Open staff dashboard', href: '/restaurant', avatar: 'bg-ink text-gold' },
 };
 const KEY = 'crisp.account';
@@ -15,7 +15,7 @@ const rows = [...pop.querySelectorAll('[data-acct]')];
 
 function paintAvatar(el, a) {
   el.textContent = a.initial;
-  el.classList.remove('bg-gold', 'text-white', 'bg-ink', 'text-gold');
+  el.classList.remove('bg-gold', 'text-ink', 'text-white', 'bg-ink', 'text-gold');
   el.classList.add(...a.avatar.split(' '));
 }
 

@@ -90,7 +90,7 @@ function TableScreen({ table }) {
             <LanguagePicker compact />
             <DisplaySettings />
             <LiveBadge online={online} />
-            <div className={'flex items-center gap-2 rounded-full pl-2.5 pr-3 py-1.5 text-xs font-medium border ' + (voiceState === 'listening' ? 'border-[#E3B9AE] bg-[#FBEFEB] text-[#8A2E1C]' : voiceState === 'cooldown' ? 'border-[#EBC88F] bg-[#FFF4E5] text-[#7A4B06]' : 'border-line bg-cream text-ink')} aria-live="polite">
+            <div className={'flex items-center gap-2 rounded-full pl-2.5 pr-3 py-1.5 text-xs font-medium border ' + (voiceState === 'listening' ? 'border-danger-line bg-danger-wash text-danger-dark' : voiceState === 'cooldown' ? 'border-amber-line bg-amber-wash text-amber-dark' : 'border-line bg-cream text-ink')} aria-live="polite">
               <Waveform state={voiceState} size="sm" />
               <span className="whitespace-nowrap">{VOICE_LABEL[voiceState]}</span>
             </div>
@@ -266,7 +266,7 @@ function Tablet({ table, state, voice, setVoiceState, toast, now, t }) {
         <div className="max-w-[1400px] mx-auto">
           <section className="mt-3 flex flex-wrap items-end justify-between gap-4">
             <div className="min-w-0">
-              <p className="text-[11px] tracking-[0.3em] text-[#6E5120] uppercase font-semibold">{tableName(table)} · {t.tonight}</p>
+              <p className="text-[11px] tracking-[0.3em] text-amber-dark uppercase font-semibold">{tableName(table)} · {t.tonight}</p>
               <h1 className="font-serif text-3xl sm:text-[40px] leading-tight text-ink mt-1 text-balance">{t.whatLike}</h1>
             </div>
             <SessionRing remaining={remaining} />

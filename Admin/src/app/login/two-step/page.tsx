@@ -4,7 +4,7 @@ import { supabaseServer } from '@/lib/supabaseServer';
 import { signOut } from '@/app/login/actions';
 import { TwoStepForm } from '@/components/TwoStepForm';
 
-export const metadata = { title: '2-step sign-in · Restaurant Admin' };
+export const metadata = { title: '2-step sign-in' };
 export const dynamic = 'force-dynamic';
 
 export default async function TwoStepPage() {

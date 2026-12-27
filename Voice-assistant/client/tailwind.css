@@ -14,22 +14,27 @@
   body {
     background: var(--paper);
     color: var(--ink); font-family: var(--body); font-size: 15px; -webkit-font-smoothing: antialiased;
+    hanging-punctuation: first last; /* opening quotes sit outside the text edge where the browser supports it */
   }
+  /* Codes, PINs and order numbers in the mono font: a slashed zero can't be mistaken for the letter O. */
+  .font-mono, code, kbd, samp { font-feature-settings: "zero" 1; }
   body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-area-inset-top, 0px); z-index: 60; background: var(--paper); }
   .gutter { padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
   @media (min-width: 640px) { .gutter { padding-left: max(24px, env(safe-area-inset-left, 0px)); padding-right: max(24px, env(safe-area-inset-right, 0px)); } }
   h1, h2, h3 { text-wrap: balance; }
   .tabular-nums { font-variant-numeric: tabular-nums; }
   .label { font-size: 10.5px; letter-spacing: .2em; text-transform: uppercase; color: #6E665C; font-weight: 600; }
-  button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible, [role=button]:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+  /* Never removed: keyboard users need to see where they are. Gold-dark, so it shows on white and on paper. */
+  button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible, summary:focus-visible, [role=button]:focus-visible, [tabindex]:focus-visible { outline: 2px solid var(--gold-dark); outline-offset: 2px; }
 
-  .btn-gold { display: inline-flex; align-items: center; gap: .5rem; background: var(--gold); color: #fff; border-radius: 999px; padding: .7rem 1.3rem; font-weight: 600; font-size: 14.5px; transition: background .2s, transform .15s; box-shadow: 0 6px 18px -8px rgba(158,115,48,.7); }
-  .btn-gold:hover:not(:disabled) { background: var(--gold-dark); }
+  /* Ink on gold (6.5:1): white on this gold is too faint to read. Buttons keep their label on one line. */
+  .btn-gold { display: inline-flex; align-items: center; gap: .5rem; white-space: nowrap; background: var(--gold); color: var(--ink); border-radius: 999px; padding: .7rem 1.3rem; font-weight: 600; font-size: 14.5px; transition: background .2s, transform .15s; box-shadow: 0 6px 18px -8px rgba(158,115,48,.7); }
+  .btn-gold:hover:not(:disabled) { background: #D4A55E; }
   .btn-gold:active:not(:disabled) { transform: scale(.98); }
-  .btn-outline { display: inline-flex; align-items: center; gap: .5rem; border: 1px solid var(--ink); color: var(--ink); background: #fff; border-radius: 999px; padding: .65rem 1.2rem; font-weight: 600; font-size: 14px; transition: background .2s; }
+  .btn-outline { display: inline-flex; align-items: center; gap: .5rem; white-space: nowrap; border: 1px solid var(--ink); color: var(--ink); background: #fff; border-radius: 999px; padding: .65rem 1.2rem; font-weight: 600; font-size: 14px; transition: background .2s; }
   .btn-outline:hover:not(:disabled) { background: var(--sand); }
 
-  .chip { display: inline-flex; align-items: center; gap: .4rem; border: 1px solid var(--line); background: #fff; border-radius: 999px; padding: .38rem .8rem; font-size: 13px; color: var(--ink); transition: all .2s cubic-bezier(.2,.8,.2,1); }
+  .chip { display: inline-flex; align-items: center; gap: .4rem; white-space: nowrap; border: 1px solid var(--line); background: #fff; border-radius: 999px; padding: .38rem .8rem; font-size: 13px; color: var(--ink); transition: all .2s cubic-bezier(.2,.8,.2,1); }
   .chip:hover { border-color: var(--gold); transform: translateY(-1px); }
   .chip-on { background: var(--ink); border-color: var(--ink); color: var(--cream); }
   .tag { font-size: 10.5px; letter-spacing: .14em; text-transform: uppercase; font-weight: 600; padding: .3rem .6rem; border-radius: 999px; }
@@ -37,7 +42,7 @@
   .mini-chip { display: inline-flex; align-items: center; gap: .3rem; font-size: 11.5px; border: 1px solid var(--line); border-radius: 6px; padding: .2rem .45rem; color: #6E665C; background: #fff; }
   .mini-chip-on { border-color: var(--gold); background: #F7EEDF; color: var(--ink); }
   .cell { width: 100%; background: transparent; border: 1px solid transparent; border-radius: 6px; padding: .2rem .35rem; }
-  .cell:hover, .cell:focus { border-color: var(--line); background: #fff; outline: none; }
+  .cell:hover, .cell:focus { border-color: var(--line); background: #fff; }
   .phrase { text-align: left; font-size: 12px; border: 1px solid var(--line); background: var(--cream); border-radius: 10px; padding: .35rem .6rem; color: var(--ink); transition: all .22s cubic-bezier(.2,.8,.2,1); }
   .phrase:hover:not(:disabled) { border-color: var(--gold); background: #F7EEDF; transform: translateY(-1px); box-shadow: 0 8px 18px -14px rgba(81,52,18,.55); }
   .phrase:disabled { opacity: .45; cursor: not-allowed; }
@@ -45,8 +50,8 @@
 
   /* Plate fallback, used whenever a dish photo can't load */
   .plate-bg { background: radial-gradient(120% 90% at 30% 20%, color-mix(in srgb, var(--tone) 22%, #F6EFE4) 0%, #EFE6D8 70%); }
-  .plate { width: 62%; max-width: 170px; aspect-ratio: 1; border-radius: 50%; background: radial-gradient(circle, #fff 58%, #F3EEE6 60%, #fff 70%, #EDE6DA 100%); box-shadow: 0 14px 28px -14px rgba(60,40,10,.45), inset 0 0 0 1px rgba(0,0,0,.04); display: flex; align-items: center; justify-content: center; }
-  .plate-food { width: 52%; aspect-ratio: 1; border-radius: 46% 54% 50% 50% / 52% 46% 54% 48%; background: radial-gradient(circle at 35% 30%, color-mix(in srgb, var(--tone) 70%, #fff) 0%, var(--tone) 55%, color-mix(in srgb, var(--tone) 70%, #000) 100%); display: flex; align-items: center; justify-content: center; box-shadow: inset 0 -6px 12px rgba(0,0,0,.18); }
+  .plate { width: 62%; max-width: 170px; aspect-ratio: 1; border-radius: 50%; background: radial-gradient(circle, #fff 58%, #F3EEE6 60%, #fff 70%, #EDE6DA 100%); box-shadow: 0 14px 28px -14px rgba(60,40,10,.45), inset 0 0 0 1px rgba(60,40,10,.05); display: flex; align-items: center; justify-content: center; }
+  .plate-food { width: 52%; aspect-ratio: 1; border-radius: 46% 54% 50% 50% / 52% 46% 54% 48%; background: radial-gradient(circle at 35% 30%, color-mix(in srgb, var(--tone) 70%, #fff) 0%, var(--tone) 55%, color-mix(in srgb, var(--tone) 70%, #000) 100%); display: flex; align-items: center; justify-content: center; box-shadow: inset 0 -6px 12px color-mix(in srgb, var(--tone) 40%, rgba(40,25,5,.5)); }
   .plate-bg { container-type: size; }
   .plate-food span { font-size: clamp(9px, 9cqmin, 26px); }
 

@@ -14,11 +14,11 @@ export function SettingsView({ state, dispatch, toast }) {
   );
 }
 
-const field = 'w-full bg-sand rounded-lg px-2 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-gold/50';
+const field = 'w-full bg-sand rounded-lg px-2 py-1.5 text-sm focus:ring-2 focus:ring-gold/50';
 const asForm = (p) => ({ host: p ? p.host : '', port: p ? String(p.port) : '9100', width: p ? String(p.width) : '48' });
 function StatusDot({ s }) {
   if (!s) return null;
-  const [color, text] = s.ok === null ? ['bg-[#CFC6B8]', 'Not used yet'] : s.ok ? ['bg-veg', 'Printing'] : ['bg-[#B5462E]', `Not printing: ${s.error}`];
+  const [color, text] = s.ok === null ? ['bg-line-dark', 'Not used yet'] : s.ok ? ['bg-veg', 'Printing'] : ['bg-danger', `Not printing: ${s.error}`];
   return <span className="flex items-center gap-1.5 text-[12px] text-muted"><span className={`w-2 h-2 rounded-full ${color}`} />{text}</span>;
 }
 
@@ -58,8 +58,8 @@ export function PrintersCard({ settings, status, dispatch, toast }) {
         {printer('kitchen', 'Kitchen printer', 'Kitchen tickets and void slips.')}
         {printer('bill', 'Bill printer', 'Bills, receipts and reports. Empty: they go to the kitchen printer.')}
       </div>
-      <label className="flex items-center gap-2 text-sm cursor-pointer"><input type="checkbox" className="w-4 h-4 accent-[#2E7D4F]" checked={form.autoKitchen} onChange={() => setForm({ ...form, autoKitchen: !form.autoKitchen })} />Print a kitchen ticket as soon as an order comes in</label>
-      <label className="flex items-center gap-2 text-sm cursor-pointer"><input type="checkbox" className="w-4 h-4 accent-[#2E7D4F]" checked={form.autoReceipt} onChange={() => setForm({ ...form, autoReceipt: !form.autoReceipt })} />Print a receipt each time a table pays</label>
+      <label className="flex items-center gap-2 text-sm cursor-pointer"><input type="checkbox" className="w-4 h-4 accent-veg" checked={form.autoKitchen} onChange={() => setForm({ ...form, autoKitchen: !form.autoKitchen })} />Print a kitchen ticket as soon as an order comes in</label>
+      <label className="flex items-center gap-2 text-sm cursor-pointer"><input type="checkbox" className="w-4 h-4 accent-veg" checked={form.autoReceipt} onChange={() => setForm({ ...form, autoReceipt: !form.autoReceipt })} />Print a receipt each time a table pays</label>
       <button className="btn-gold self-start py-2">Save</button>
     </form>
   );

@@ -5,7 +5,7 @@ import { ACTION_LABELS } from '@/lib/audit';
 import { Header } from '@/components/Header';
 import { UUID } from '@/lib/types';
 
-export const metadata = { title: 'Activity · Restaurant Admin' };
+export const metadata = { title: 'Activity' };
 export const dynamic = 'force-dynamic';
 
 type Entry = { id: number; at: string; actor: string; action: string; restaurant_id: string | null; restaurant_name: string | null; detail: string | null; ip: string | null };

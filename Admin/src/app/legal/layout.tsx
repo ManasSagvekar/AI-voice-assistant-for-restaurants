@@ -4,7 +4,10 @@ import Link from 'next/link';
 import type { Metadata } from 'next';
 import { business } from '@/lib/legal';
 
-export const metadata: Metadata = { robots: { index: true, follow: true } };
+export function generateMetadata(): Metadata {
+  const product = business().product;
+  return { title: { default: product, template: `%s · ${product}` }, robots: { index: true, follow: true } };
+}
 
 const PAGES = [['terms', 'Terms of service'], ['privacy', 'Privacy policy'], ['refunds', 'Refunds and cancellation'], ['contact', 'Contact us']] as const;
 

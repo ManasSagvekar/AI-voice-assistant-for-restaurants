@@ -564,7 +564,7 @@ export const VoiceAssistant = React.forwardRef(function VoiceAssistant({ table, 
           <button onPointerDown={onMicDown} onPointerUp={onMicUp} onPointerLeave={onMicCancel} onPointerCancel={onMicCancel}
             onClick={(e) => { if (e.detail === 0) listen(); }} onContextMenu={(e) => e.preventDefault()}
             disabled={cooling || busy} aria-label={vstate === 'listening' ? 'Stop listening' : 'Start speaking. Hold while you speak in a noisy room.'}
-            className={'mic-btn relative shrink-0 w-16 h-16 rounded-full flex items-center justify-center transition touch-none select-none disabled:opacity-50 ' + (vstate === 'listening' ? 'bg-[#B5462E] mic-live' : 'bg-gold hover:bg-gold-dark')}>
+            className={'mic-btn relative shrink-0 w-16 h-16 rounded-full flex items-center justify-center transition touch-none select-none disabled:opacity-50 ' + (vstate === 'listening' ? 'bg-danger mic-live' : 'bg-gold hover:bg-gold-dark')}>
             <Icon name={vstate === 'listening' && !holdRef.current ? 'pause' : 'mic'} className="w-7 h-7 text-white" />
           </button>
           <div className="flex-1 min-w-0">
@@ -575,13 +575,13 @@ export const VoiceAssistant = React.forwardRef(function VoiceAssistant({ table, 
                   <span className="flex-1 h-1 rounded-full bg-white/15 overflow-hidden"><span className="block h-full bg-gold" style={{ width: `${(turnLeft / turnMs) * 100}%` }} /></span>
                   <span>{(turnLeft / 1000).toFixed(1)}s</span>
                 </>
-              ) : cooling ? <span className="text-[#F3C27A]">Cooldown {coolSecs}s · limit {RATE_LIMIT}/min</span>
+              ) : cooling ? <span className="text-amber-light">Cooldown {coolSecs}s · limit {RATE_LIMIT}/min</span>
                 : <span>{VOICE_LABEL[vstate]} · {used}/{RATE_LIMIT} commands this minute · {turnMs / 1000}s turns{engine === 'whisper' ? ' · Whisper' : ''}</span>}
             </div>
           </div>
         </div>
-        <p className={'mt-3 text-[12px] ' + (noisy ? 'text-[#F3D9A8] font-medium' : 'text-cream/60')}>{noisy ? t.noisyHint : t.holdToTalk}</p>
-        {micNote && <p className="mt-2 text-[12px] text-[#F3D9A8]">{micNote}</p>}
+        <p className={'mt-3 text-[12px] ' + (noisy ? 'text-gold-light font-medium' : 'text-cream/60')}>{noisy ? t.noisyHint : t.holdToTalk}</p>
+        {micNote && <p className="mt-2 text-[12px] text-gold-light">{micNote}</p>}
       </div>
 
       <div className="max-h-[300px] lg:max-h-[min(34vh,320px)] overflow-y-auto px-4 py-3 flex flex-col gap-2.5 bg-white/25" aria-live="polite">
@@ -594,7 +594,7 @@ export const VoiceAssistant = React.forwardRef(function VoiceAssistant({ table, 
       <form className="flex items-center gap-2 px-3 py-3 border-t border-line" onSubmit={(e) => { e.preventDefault(); if (typed.trim() && !cooling && !busy) { submit(typed, 'typed'); setTyped(''); } }}>
         <label htmlFor={`assistant-input-${table}`} className="sr-only">Type a request</label>
         <input id={`assistant-input-${table}`} value={typed} onChange={(e) => setTyped(e.target.value)} maxLength={240} disabled={cooling}
-          placeholder={cooling ? `Please wait ${coolSecs}s…` : t.typeHere} className="flex-1 min-w-0 bg-white/70 rounded-full px-4 py-2.5 text-sm placeholder:text-muted/80 focus:outline-none focus:ring-2 focus:ring-gold/50" />
+          placeholder={cooling ? `Please wait ${coolSecs}s…` : t.typeHere} className="flex-1 min-w-0 bg-white/70 rounded-full px-4 py-2.5 text-sm placeholder:text-muted/80 focus:ring-2 focus:ring-gold/50" />
         <button type="submit" disabled={!typed.trim() || cooling || busy} className="w-10 h-10 rounded-full bg-ink text-cream flex items-center justify-center disabled:opacity-40" aria-label="Send"><Icon name="send" className="w-4 h-4" /></button>
       </form>
 
@@ -612,7 +612,7 @@ export const VoiceAssistant = React.forwardRef(function VoiceAssistant({ table, 
 });
 
 export function LogItem({ m }) {
-  if (m.role === 'system') return <div className={'text-[12px] px-3 py-2 rounded-xl border ' + (m.tone === 'warn' ? 'bg-[#FFF4E5] border-[#EBC88F] text-[#7A4B06]' : 'bg-white border-line text-muted')}>{m.text}</div>;
+  if (m.role === 'system') return <div className={'text-[12px] px-3 py-2 rounded-xl border ' + (m.tone === 'warn' ? 'bg-amber-wash border-amber-line text-amber-dark' : 'bg-white border-line text-muted')}>{m.text}</div>;
   if (m.role === 'user') return (
     <div className="self-end max-w-[85%] flex flex-col items-end">
       <div className="rounded-2xl rounded-br-md px-3.5 py-2 text-sm bg-ink text-cream">{m.text}</div>
@@ -621,14 +621,14 @@ export function LogItem({ m }) {
   );
   return (
     <div className="self-start max-w-[92%]">
-      <div className={'rounded-2xl rounded-bl-md px-3.5 py-2 text-sm border ' + (m.tone === 'guard' ? 'bg-[#FBEAE6] border-[#E6B4A8] text-[#5E2014]' : 'bg-white border-line text-ink')}>
-        {m.tone === 'guard' && <span className="flex items-center gap-1 text-[10.5px] uppercase tracking-wider text-[#8A2E1C] mb-1"><Icon name="shield" className="w-3.5 h-3.5" /> Guardrail · {m.guard}</span>}
+      <div className={'rounded-2xl rounded-bl-md px-3.5 py-2 text-sm border ' + (m.tone === 'guard' ? 'bg-danger-wash border-danger-line text-danger-deep' : 'bg-white border-line text-ink')}>
+        {m.tone === 'guard' && <span className="flex items-center gap-1 text-[10.5px] uppercase tracking-wider text-danger-dark mb-1"><Icon name="shield" className="w-3.5 h-3.5" /> Guardrail · {m.guard}</span>}
         {m.text}
       </div>
       {m.inspected && m.inspected.length > 0 && (
         <details className="mt-1 text-[11px] text-muted">
           <summary className="cursor-pointer select-none hover:text-ink">Tool calls ({m.inspected.length}) · {m.inspected.every((x) => x.ok && !x.stripped.length) ? 'schema valid' : 'sanitized by schema'}</summary>
-          <div className="mt-1 overflow-x-auto">
+          <div className="relative mt-1 overflow-x-auto">
             {m.inspected.map((x, i) => (
               <pre key={i} className="font-mono text-[10.5px] bg-ink text-cream/90 rounded-lg p-2.5 mb-1 whitespace-pre">
                 {JSON.stringify({ tool: x.tool, args: x.args }, null, 1)}

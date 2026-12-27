@@ -15,7 +15,7 @@ export function PriceInput({ item, dispatch, toast }) {
     <div className="flex items-center bg-sand rounded-lg pl-2 w-[92px]">
       <span className="text-muted text-[12px]">{CURRENCIES[currency()].trim()}</span>
       <input id={`price-${item.id}`} aria-label={`Price of ${item.name}`} value={v} onChange={(e) => setV(e.target.value.replace(/[^0-9.]/g, ''))} onBlur={commit} onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
-        className="w-full bg-transparent px-1 py-1.5 text-sm tabular-nums focus:outline-none" inputMode="decimal" />
+        className="w-full bg-transparent px-1 py-1.5 text-sm tabular-nums" inputMode="decimal" />
     </div>
   );
 }
@@ -54,7 +54,7 @@ export function DishDetails({ item, menu, dispatch, toast }) {
           {ALLERGEN_KEYS.map((a) => <button key={a} onClick={() => toggle(a)} aria-pressed={item.allergens.includes(a)} className={'mini-chip ' + (item.allergens.includes(a) ? 'mini-chip-on' : '')}>{ALLERGENS[a].label}</button>)}
         </div>
         <label className="mt-3 flex items-start gap-2.5 text-sm cursor-pointer">
-          <input type="checkbox" className="mt-0.5 w-4 h-4 accent-[#2E7D4F]" checked={!!item.allergensChecked}
+          <input type="checkbox" className="mt-0.5 w-4 h-4 accent-veg" checked={!!item.allergensChecked}
             onChange={() => set({ allergensChecked: !item.allergensChecked }, item.allergensChecked ? `${item.name}: allergy questions now go to staff.` : `${item.name}: the assistant can now answer allergy questions from this list.`)} />
           <span><strong>The kitchen has checked this list.</strong> <span className="text-muted">Until it's ticked, the assistant won't answer allergy questions about this dish and calls a server instead. Changing the list clears the tick.</span></span>
         </label>
@@ -73,7 +73,7 @@ export function DishDetails({ item, menu, dispatch, toast }) {
           <label key={k} className="block">
             <span className="label block mb-1">{label}</span>
             <input value={names[k]} onChange={(e) => setNames((n) => ({ ...n, [k]: e.target.value.slice(0, 80) }))} onBlur={() => names[k] !== (item[k] || '') && set({ [k]: names[k] }, 'Saved.')}
-              onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()} placeholder={item.name} lang={k === 'nameHi' ? 'hi' : 'mr'} className="w-full bg-sand rounded-lg px-2 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-gold/50" />
+              onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()} placeholder={item.name} lang={k === 'nameHi' ? 'hi' : 'mr'} className="w-full bg-sand rounded-lg px-2 py-1.5 text-sm focus:ring-2 focus:ring-gold/50" />
           </label>
         ))}
       </div>
@@ -92,7 +92,7 @@ export function SizeRows({ sizes, onChange }) {
           <input aria-label="Size name" value={s.label} maxLength={24} placeholder="Half" onChange={(e) => set(i, { label: e.target.value })} className="cell w-[110px] bg-sand rounded-lg px-2 py-1 text-sm" />
           <span className="text-[12px] text-muted">{sym}</span>
           <input aria-label={`Price of ${s.label || 'this size'}`} value={s.price} inputMode="decimal" onChange={(e) => set(i, { price: e.target.value.replace(/[^0-9.]/g, '') })} className="cell w-[72px] bg-sand rounded-lg px-2 py-1 text-sm tabular-nums" />
-          <button type="button" aria-label={`Remove ${s.label || 'this size'}`} onClick={() => onChange(sizes.filter((_, j) => j !== i))} className="text-muted hover:text-[#B5462E]"><Icon name="x" className="w-3.5 h-3.5" /></button>
+          <button type="button" aria-label={`Remove ${s.label || 'this size'}`} onClick={() => onChange(sizes.filter((_, j) => j !== i))} className="text-muted hover:text-danger"><Icon name="x" className="w-3.5 h-3.5" /></button>
         </div>
       ))}
       {sizes.length < 6 && <button type="button" onClick={() => onChange([...sizes, { label: '', price: '' }])} className="text-[13px] text-gold-dark hover:underline self-start">Add a size</button>}
@@ -120,7 +120,7 @@ export function DishSizes({ item, dispatch, toast }) {
       <SizeRows sizes={sizes.length ? sizes : []} onChange={setSizes} />
       {dirty && (
         <div className="flex items-center gap-2 mt-1.5">
-          <button type="button" disabled={sizes.length > 0 && !sizesReady(sizes)} onClick={save} className="btn-gold py-1 px-3 text-[13px] disabled:bg-[#CFC6B8]">Save sizes</button>
+          <button type="button" disabled={sizes.length > 0 && !sizesReady(sizes)} onClick={save} className="btn-gold py-1 px-3 text-[13px] disabled:bg-line-dark">Save sizes</button>
           {sizes.length > 0 && !sizesReady(sizes) && <span className="text-[12px] text-muted">Needs at least 2, each with its own name and price.</span>}
         </div>
       )}
@@ -144,7 +144,7 @@ export function DishPhoto({ item, dispatch, toast }) {
         <div className="w-16 h-12 rounded-lg overflow-hidden shrink-0"><DishImage item={item} /></div>
         <div className="flex flex-wrap gap-x-3 gap-y-1 text-[13px]">
           <button disabled={busy} onClick={() => act('find')} className="text-gold-dark hover:underline disabled:opacity-50">{busy ? 'Searching…' : item.img ? 'Find another photo' : 'Find a photo'}</button>
-          {item.img && <button disabled={busy} onClick={() => act('remove')} className="text-muted hover:text-[#B5462E]">Remove photo</button>}
+          {item.img && <button disabled={busy} onClick={() => act('remove')} className="text-muted hover:text-danger">Remove photo</button>}
           {item.imgCredit && <a href={item.imgCredit} target="_blank" rel="noopener noreferrer" className="text-muted hover:underline">Photo credit and licence</a>}
         </div>
       </div>
@@ -161,14 +161,15 @@ export function MenuControl({ menu, photosPending, dispatch, toast }) {
   return (
     <div className="glass rounded-2xl">
       <div className="p-3 sm:p-4 flex flex-wrap gap-2 items-center border-b border-line">
-        <input id="menu-search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search dishes" aria-label="Search dishes" className="bg-sand rounded-full px-4 py-2 text-sm flex-1 min-w-[160px] focus:outline-none focus:ring-2 focus:ring-gold/50" />
+        <input id="menu-search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search dishes" aria-label="Search dishes" className="bg-sand rounded-full px-4 py-2 text-sm flex-1 min-w-[160px] focus:ring-2 focus:ring-gold/50" />
         <select id="menu-cat" value={cat} onChange={(e) => setCat(e.target.value)} aria-label="Category" className="bg-sand rounded-full px-3 py-2 text-sm">
           {menuCategories(menu).filter((c) => c.id !== 'specials').map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}
         </select>
         {photosPending > 0 && <p className="text-[12.5px] text-muted flex items-center gap-2"><span className="w-3.5 h-3.5 rounded-full border-2 border-gold border-t-transparent animate-spin" />Finding dish photos: {photosPending} to go</p>}
-        {unchecked > 0 && <p className="basis-full text-[12.5px] text-[#7A4B06]">{unchecked} dish{unchecked === 1 ? '' : 'es'} still need the kitchen to confirm allergens. Open <strong>Details</strong> on each one.</p>}
+        {unchecked > 0 && <p className="basis-full text-[12.5px] text-amber-dark">{unchecked} dish{unchecked === 1 ? '' : 'es'} still need the kitchen to confirm allergens. Open <strong>Details</strong> on each one.</p>}
       </div>
-      <div className="overflow-x-auto">
+      {/* relative: the table's hidden labels are placed inside this scroll box, or they widen the page on phones. */}
+      <div className="relative overflow-x-auto">
         <table className="w-full text-sm min-w-[980px]">
           <thead>
             <tr className="text-left text-muted text-[11.5px] uppercase tracking-wider">
@@ -189,13 +190,13 @@ export function MenuControl({ menu, photosPending, dispatch, toast }) {
                 <td className="px-2 py-2.5"><PriceInput item={m} dispatch={dispatch} toast={toast} /></td>
                 <td className="px-2 py-2.5"><TagEditor item={m} dispatch={dispatch} /></td>
                 <td className="px-2 py-2.5">
-                  <button onClick={() => setOpen(open === m.id ? null : m.id)} aria-expanded={open === m.id} className={'mini-chip whitespace-nowrap ' + (m.allergensChecked ? '' : 'border-[#EBC88F] text-[#7A4B06]')}>
+                  <button onClick={() => setOpen(open === m.id ? null : m.id)} aria-expanded={open === m.id} className={'mini-chip whitespace-nowrap ' + (m.allergensChecked ? '' : 'border-amber-line text-amber-dark')}>
                     {m.allergensChecked ? <Icon name="shield" className="w-3.5 h-3.5 text-veg" /> : '!'} {m.allergensChecked ? 'Checked' : 'Not checked'} · Details
                   </button>
                 </td>
                 <td className="px-4 py-2.5">
                   <div className="flex items-center justify-end gap-2">
-                    <span className={'text-[12px] ' + (m.available ? 'text-veg' : 'text-[#B5462E] font-semibold')}>{m.available ? 'Available' : '86’d'}</span>
+                    <span className={'text-[12px] ' + (m.available ? 'text-veg' : 'text-danger font-semibold')}>{m.available ? 'Available' : '86’d'}</span>
                     <Switch id={`stock-${m.id}`} on={m.available} label={`${m.name} in stock`} onChange={async () => { if (await dispatch({ type: 'TOGGLE_86', id: m.id, available: m.available })) toast(m.available ? `${m.name} 86’d on all tablets.` : `${m.name} is back on the menu.`, m.available ? 'warn' : undefined); }} />
                   </div>
                 </td>

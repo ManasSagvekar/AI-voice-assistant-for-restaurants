@@ -42,7 +42,7 @@ export function ServiceNotice({ service }) {
   if (!notes.length) return null;
   return (
     <div className="max-w-[1400px] mx-auto mt-2 flex flex-col gap-2">
-      {notes.map(([tone, text]) => <p key={text} role="status" className={'rounded-xl px-4 py-2.5 text-sm border ' + (tone === 'danger' ? 'bg-[#FBEAE6] border-[#E6B4A8] text-[#8A2E1C]' : 'bg-[#FFF4E5] border-[#EBC88F] text-[#7A4B06]')}>{text}</p>)}
+      {notes.map(([tone, text]) => <p key={text} role="status" className={'rounded-xl px-4 py-2.5 text-sm border ' + (tone === 'danger' ? 'bg-danger-wash border-danger-line text-danger-dark' : 'bg-amber-wash border-amber-line text-amber-dark')}>{text}</p>)}
     </div>
   );
 }
@@ -72,7 +72,7 @@ export function LeaveRestaurant({ restaurant, startOpen = false, onCancel }) {
     setBusy(true); setErr('');
     try { await api('/api/admin/disconnect', 'POST', { username: username.trim(), password }); serviceChanged(); } catch (x) { setErr(x.message); setPassword(''); setBusy(false); }
   };
-  const field = 'w-full bg-sand rounded-xl px-4 py-2.5 focus:outline-none focus:ring-2 focus:ring-gold/50';
+  const field = 'w-full bg-sand rounded-xl px-4 py-2.5 focus:ring-2 focus:ring-gold/50';
   return (
     <form onSubmit={submit} className="glass rounded-3xl p-6 mt-4 text-left">
       <h2 className="font-serif text-xl">Log out of {restaurant}</h2>
@@ -81,10 +81,10 @@ export function LeaveRestaurant({ restaurant, startOpen = false, onCancel }) {
       <input id="leave-user" autoComplete="username" autoFocus value={username} onChange={(e) => setUsername(e.target.value.slice(0, 64))} className={field} />
       <label htmlFor="leave-pass" className="label block mt-3 mb-1.5">Password</label>
       <input id="leave-pass" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value.slice(0, 200))} className={field} />
-      {err && <p className="text-sm text-[#B5462E] mt-2" role="alert">{err}</p>}
+      {err && <p className="text-sm text-danger mt-2" role="alert">{err}</p>}
       <div className="flex gap-2 mt-4">
         <button type="button" onClick={() => { setOpen(false); setErr(''); onCancel?.(); }} className="flex-1 rounded-full px-4 py-2.5 text-sm bg-sand">Cancel</button>
-        <button disabled={!username.trim() || !password || busy} className="btn-gold flex-1 justify-center disabled:bg-[#CFC6B8]">{busy ? 'Logging out…' : 'Log out'}</button>
+        <button disabled={!username.trim() || !password || busy} className="btn-gold flex-1 justify-center disabled:bg-line-dark">{busy ? 'Logging out…' : 'Log out'}</button>
       </div>
     </form>
   );

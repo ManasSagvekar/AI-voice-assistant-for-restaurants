@@ -49,7 +49,7 @@ export const Icon = ({ name, className = 'w-5 h-5' }) => {
 };
 
 export const Chili = ({ on }) => (
-  <svg viewBox="0 0 24 24" className={'w-3.5 h-3.5 ' + (on ? 'text-[#B5462E]' : 'text-line')} fill="currentColor" aria-hidden="true">
+  <svg viewBox="0 0 24 24" className={'w-3.5 h-3.5 ' + (on ? 'text-danger' : 'text-line')} fill="currentColor" aria-hidden="true">
     <path d="M14.5 3c.6.8.8 1.7.5 2.6 2.6.6 4.2 3 3.8 5.9-.7 5.2-6.3 9.6-12.7 9.5-1.1 0-1.4-1.3-.4-1.8 4.4-2 6.8-5.4 7.3-9.3.2-1.7 1-2.9 2.4-3.6.1-1-.3-1.9-1.1-2.6Z" />
   </svg>
 );
@@ -77,7 +77,7 @@ export function DishImage({ item, className = '' }) {
 
 export const Switch = ({ on, onChange, label, id }) => (
   <button id={id} type="button" role="switch" aria-checked={on} aria-label={label} onClick={onChange}
-    className={'relative inline-flex h-6 w-11 shrink-0 rounded-full transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-gold ' + (on ? 'bg-veg' : 'bg-[#CFC6B8]')}>
+    className={'relative inline-flex h-6 w-11 shrink-0 rounded-full transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-gold ' + (on ? 'bg-veg' : 'bg-line-dark')}>
     <span className={'absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-transform ' + (on ? 'translate-x-[22px]' : 'translate-x-0.5')} />
   </button>
 );
@@ -96,7 +96,7 @@ export function Toasts({ toasts }) {
   return (
     <div className="fixed z-[70] left-1/2 -translate-x-1/2 flex flex-col items-center gap-2 pointer-events-none" style={{ top: 'calc(env(safe-area-inset-top, 0px) + 84px)' }} aria-live="polite">
       {toasts.map((t) => (
-        <div key={t.id} className={'toast-in pointer-events-auto rounded-full px-4 py-2 text-sm shadow-lg border ' + (t.tone === 'warn' ? 'bg-[#FFF4E5] border-[#EBC88F] text-[#7A4B06]' : t.tone === 'danger' ? 'bg-[#FBEAE6] border-[#E6B4A8] text-[#8A2E1C]' : 'bg-ink text-cream border-ink')}>
+        <div key={t.id} className={'toast-in pointer-events-auto rounded-full px-4 py-2 text-sm shadow-lg border ' + (t.tone === 'warn' ? 'bg-amber-wash border-amber-line text-amber-dark' : t.tone === 'danger' ? 'bg-danger-wash border-danger-line text-danger-dark' : 'bg-ink text-cream border-ink')}>
           {t.text}
         </div>
       ))}
@@ -106,7 +106,7 @@ export function Toasts({ toasts }) {
 
 
 export const StatusPill = ({ status }) => {
-  const s = { received: ['Received', 'bg-[#EEF1F6] text-[#3A4A66]'], kitchen: ['In the kitchen', 'bg-[#FFF4E5] text-[#7A4B06]'], served: ['Served', 'bg-[#E8F3EC] text-veg'] }[status];
+  const s = { received: ['Received', 'bg-sand text-ink'], kitchen: ['In the kitchen', 'bg-amber-wash text-amber-dark'], served: ['Served', 'bg-veg-wash text-veg'] }[status];
   return <span className={'shrink-0 text-[11.5px] font-medium px-2.5 py-1 rounded-full ' + s[1]}>{s[0]}</span>;
 };
 
@@ -233,8 +233,8 @@ export function Brand({ sub = 'FINE DINING' }) {
 }
 
 export const LiveBadge = ({ online }) => (
-  <span className={'flex items-center gap-1.5 text-xs font-medium rounded-full px-2.5 py-1.5 border ' + (online ? 'border-line bg-cream text-ink' : 'border-[#EBC88F] bg-[#FFF4E5] text-[#7A4B06]')} aria-live="polite">
-    <span className={'w-2 h-2 rounded-full ' + (online ? 'bg-veg' : 'bg-[#E8A84C] animate-pulse')} />
+  <span className={'flex items-center gap-1.5 text-xs font-medium rounded-full px-2.5 py-1.5 border ' + (online ? 'border-line bg-cream text-ink' : 'border-amber-line bg-amber-wash text-amber-dark')} aria-live="polite">
+    <span className={'w-2 h-2 rounded-full ' + (online ? 'bg-veg' : 'bg-amber animate-pulse')} />
     {online ? 'Live' : 'Reconnecting'}
   </span>
 );

@@ -9,12 +9,12 @@ const ROLE_HELP = {
   kitchen: 'The kitchen screen: moving orders on and taking dishes off.',
   owner: 'Everything, including staff.',
 };
-const field = 'w-full bg-sand rounded-lg px-2 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-gold/50';
+const field = 'w-full bg-sand rounded-lg px-2 py-1.5 text-sm focus:ring-2 focus:ring-gold/50';
 
 // A new PIN is shown once, here, for the owner to pass on. It isn't stored anywhere it can be read back.
 function PinShown({ who, pin, onClose }) {
   return (
-    <div className="rounded-xl bg-[#E8F3EC] border border-[#A9D2B8] px-4 py-3 text-sm flex flex-wrap items-center gap-3" role="status">
+    <div className="rounded-xl bg-veg-wash border border-veg-line px-4 py-3 text-sm flex flex-wrap items-center gap-3" role="status">
       <span className="flex-1 min-w-0">{who}’s PIN is <strong className="font-mono text-lg tracking-[0.3em]">{pin}</strong>. Give it to them now: it won’t be shown again.</span>
       <button className="btn-outline py-1 px-3 text-[13px]" onClick={onClose}>Done</button>
     </div>
@@ -78,7 +78,7 @@ export function StaffView({ toast }) {
                   <td className="px-2 py-2 text-muted whitespace-nowrap">{new Date(m.createdAt).toLocaleDateString()}</td>
                   <td className="px-4 py-2 text-right whitespace-nowrap">
                     <button className="text-gold-dark hover:underline" onClick={() => change(m, { newPin: true })}>{m.active ? 'New PIN' : 'Switch on'}</button>
-                    {m.active && <button className="ml-4 text-muted hover:text-[#B5462E]" onClick={() => window.confirm(`Switch ${m.name} off? They are signed out now and their PIN stops working.`) && change(m, { active: false }, `${m.name} switched off.`)}>Switch off</button>}
+                    {m.active && <button className="ml-4 text-muted hover:text-danger" onClick={() => window.confirm(`Switch ${m.name} off? They are signed out now and their PIN stops working.`) && change(m, { active: false }, `${m.name} switched off.`)}>Switch off</button>}
                   </td>
                 </tr>
               ))}

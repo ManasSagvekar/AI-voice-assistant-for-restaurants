@@ -43,7 +43,7 @@ export function LanguagePicker({ compact }) {
       {!compact && <Icon name="globe" className="w-4 h-4 text-gold-dark mx-1.5" />}
       <select aria-label={ui(prefs.lang).language} value={prefs.lang} onClick={(e) => e.stopPropagation()}
         onChange={(e) => setPrefs((p) => ({ ...p, lang: e.target.value }))}
-        className={'max-w-[min(13rem,45vw)] rounded-full border border-line bg-cream text-ink focus:outline-none focus:ring-2 focus:ring-gold/50 ' + (compact ? 'px-2 py-1 text-xs' : 'px-3 py-2 text-sm')}>
+        className={'max-w-[min(13rem,45vw)] rounded-full border border-line bg-cream text-ink focus:ring-2 focus:ring-gold/50 ' + (compact ? 'px-2 py-1 text-xs' : 'px-3 py-2 text-sm')}>
         {LANGS.map((l) => <option key={l.id} value={l.id} lang={l.id}>{l.label}</option>)}
       </select>
     </div>
@@ -65,7 +65,7 @@ export function DisplaySettings() {
   const opt = (key, label) => (
     <label className="flex items-center justify-between gap-4 py-2 cursor-pointer">
       <span className="text-sm">{label}</span>
-      <input type="checkbox" checked={prefs[key]} onChange={() => setPrefs((p) => ({ ...p, [key]: !p[key] }))} className="w-5 h-5 accent-[#B8862F]" />
+      <input type="checkbox" checked={prefs[key]} onChange={() => setPrefs((p) => ({ ...p, [key]: !p[key] }))} className="w-5 h-5 accent-gold-dark" />
     </label>
   );
   return (

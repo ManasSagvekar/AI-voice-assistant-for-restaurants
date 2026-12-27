@@ -176,7 +176,7 @@ export function Ingestor({ dispatch, toast, menu, onDone }) {
           <div className="glass rounded-2xl p-4" role={error ? 'alert' : 'status'}>
             <p className="label mb-2">{file.name}</p>
             {reading ? <p className="text-sm flex items-center gap-2"><span className="w-4 h-4 rounded-full border-2 border-gold border-t-transparent animate-spin" />{reading}</p>
-              : <p className="text-sm text-[#8A2E1C]">{error}</p>}
+              : <p className="text-sm text-danger-dark">{error}</p>}
           </div>
         )}
       </div>
@@ -194,18 +194,18 @@ export function Ingestor({ dispatch, toast, menu, onDone }) {
               <div>
                 <p className="font-serif text-xl">{rows.length} dishes{used.length ? ` in ${used.length} section${used.length === 1 ? '' : 's'}` : ''}{found.title ? ` · ${found.title}` : ''}</p>
                 <p className="text-[12.5px] text-muted">Check each row, answer the questions below, then publish. Highlighted rows need a look.</p>
-                {found.fromPicture && found.hardToRead && <p className="text-sm font-semibold text-[#8A2E1C] mt-1">This picture was hard to read, so many dishes may be wrong. A sharper photo will save you time: hold the camera straight above the menu, in good light.</p>}
+                {found.fromPicture && found.hardToRead && <p className="text-sm font-semibold text-danger-dark mt-1">This picture was hard to read, so many dishes may be wrong. A sharper photo will save you time: hold the camera straight above the menu, in good light.</p>}
                 {found.fromPicture && (
-                  <label className="flex items-start gap-2 text-[13px] text-[#7A4B06] mt-1.5 cursor-pointer">
-                    <input type="checkbox" className="mt-0.5 w-4 h-4 accent-[#2E7D4F]" checked={checked} onChange={() => setChecked(!checked)} />
+                  <label className="flex items-start gap-2 text-[13px] text-amber-dark mt-1.5 cursor-pointer">
+                    <input type="checkbox" className="mt-0.5 w-4 h-4 accent-veg" checked={checked} onChange={() => setChecked(!checked)} />
                     <span><strong>I've checked every name and price against the menu.</strong> This was read from a picture, and a misread price would be charged to guests.</span>
                   </label>
                 )}
-                {undecided > 0 && <p className="text-[12.5px] font-semibold text-[#7A4B06] mt-1">{undecided} price {undecided === 1 ? 'range needs' : 'ranges need'} a decision before you can publish.</p>}
+                {undecided > 0 && <p className="text-[12.5px] font-semibold text-amber-dark mt-1">{undecided} price {undecided === 1 ? 'range needs' : 'ranges need'} a decision before you can publish.</p>}
               </div>
               <div className="flex gap-2">
                 <button onClick={reset} className="btn-outline py-2">Discard</button>
-                <button onClick={publish} disabled={blocked} className="btn-gold py-2 disabled:bg-[#CFC6B8] disabled:cursor-not-allowed">{publishing ? 'Publishing…' : 'Approve & Publish to Tablets'}</button>
+                <button onClick={publish} disabled={blocked} className="btn-gold py-2 disabled:bg-line-dark disabled:cursor-not-allowed">{publishing ? 'Publishing…' : 'Approve & Publish to Tablets'}</button>
               </div>
             </div>
 
@@ -216,7 +216,7 @@ export function Ingestor({ dispatch, toast, menu, onDone }) {
                 {[['web', 'Yes, add a photo of each dish from the internet', 'Free-licensed photos from Wikipedia, matched to each dish name and saved on this computer. You can change or remove any of them in Menu Control.'],
                   ['none', 'No photos', 'Dishes show their name on a plain plate instead.']].map(([v, label, hint]) => (
                   <label key={v} className="flex items-start gap-2 text-sm cursor-pointer">
-                    <input type="radio" name="photos" className="mt-1 accent-[#B07A2A]" checked={photos === v} onChange={() => setPhotos(v)} />
+                    <input type="radio" name="photos" className="mt-1 accent-gold-dark" checked={photos === v} onChange={() => setPhotos(v)} />
                     <span>{label}<span className="block text-[12px] text-muted">{hint}</span></span>
                   </label>
                 ))}
@@ -227,7 +227,7 @@ export function Ingestor({ dispatch, toast, menu, onDone }) {
                   {[[true, 'Replace it with this menu', isSampleMenu(menu) ? 'Recommended: the current menu is the sample menu.' : 'Every current dish is removed and carts are emptied. Orders already sent are kept.'],
                     [false, 'Add these dishes to it', 'Dishes already on the menu are skipped.']].map(([v, label, hint]) => (
                     <label key={String(v)} className="flex items-start gap-2 text-sm cursor-pointer">
-                      <input type="radio" name="replace" className="mt-1 accent-[#B07A2A]" checked={replace === v} onChange={() => setReplace(v)} />
+                      <input type="radio" name="replace" className="mt-1 accent-gold-dark" checked={replace === v} onChange={() => setReplace(v)} />
                       <span>{label}<span className="block text-[12px] text-muted">{hint}</span></span>
                     </label>
                   ))}
@@ -244,24 +244,24 @@ export function Ingestor({ dispatch, toast, menu, onDone }) {
                 <div className="md:col-span-2">
                   <p className="label mb-1.5">Sections (the tablet's categories, in this order)</p>
                   <div className="flex flex-wrap gap-2">
-                    {used.map((s) => <input key={s.id} aria-label="Section name" value={s.label} onChange={(e) => renameSection(s.id, e.target.value.slice(0, 48))} className="bg-sand rounded-lg px-2.5 py-1.5 text-sm w-[220px] focus:outline-none focus:ring-2 focus:ring-gold/50" />)}
+                    {used.map((s) => <input key={s.id} aria-label="Section name" value={s.label} onChange={(e) => renameSection(s.id, e.target.value.slice(0, 48))} className="bg-sand rounded-lg px-2.5 py-1.5 text-sm w-[220px] focus:ring-2 focus:ring-gold/50" />)}
                   </div>
                 </div>
               )}
             </div>
 
-            <div className="overflow-x-auto">
+            <div className="relative overflow-x-auto">
               <table className="w-full text-sm min-w-[980px]">
                 <thead><tr className="text-left text-muted text-[11.5px] uppercase tracking-wider">
                   <th className="font-medium px-3 py-2.5">Dish & description</th><th className="font-medium px-2">Price</th><th className="font-medium px-2">Section</th><th className="font-medium px-2">Diet & spice</th><th className="font-medium px-2">Allergens</th><th className="font-medium px-2">Meals</th><th className="font-medium px-2">Conf.</th><th className="px-2" />
                 </tr></thead>
                 <tbody className="divide-y divide-line align-top">
                   {rows.map((r) => (
-                    <tr key={r.key} className={invalid(r) ? 'bg-[#FDF1EE]' : r.conf < 0.8 ? 'bg-[#FFF8EC]' : ''}>
+                    <tr key={r.key} className={invalid(r) ? 'bg-danger-wash' : r.conf < 0.8 ? 'bg-amber-wash' : ''}>
                       <td className="px-3 py-2.5 min-w-[260px]">
                         <input aria-label="Dish name" value={r.name} onChange={(e) => upd(r.key, { name: e.target.value })} className="cell font-medium" />
                         <textarea aria-label="Description" value={r.desc} rows={2} placeholder="No description on the menu" onChange={(e) => upd(r.key, { desc: e.target.value })} className="cell text-[12.5px] text-muted mt-1 resize-none" />
-                        {(r.priceNote || r.lowConf) && <p className="text-[11.5px] text-[#7A4B06] mt-1">{r.priceNote || r.lowConf}</p>}
+                        {(r.priceNote || r.lowConf) && <p className="text-[11.5px] text-amber-dark mt-1">{r.priceNote || r.lowConf}</p>}
                         {r.priceRange && !r.rangeDone && (
                           <div className="flex gap-2 mt-1.5">
                             <button type="button" className="btn-outline py-1 px-2.5 text-[12px]" onClick={() => upd(r.key, { rangeDone: true, priceNote: '', sizes: [{ label: 'Half', price: r.priceRange[0] }, { label: 'Full', price: r.priceRange[1] }] })}>These are sizes</button>
@@ -269,9 +269,9 @@ export function Ingestor({ dispatch, toast, menu, onDone }) {
                           </div>
                         )}
                         {r.sizes && <div className="mt-1.5"><SizeRows sizes={r.sizes} onChange={(sizes) => upd(r.key, sizes.length ? { sizes, priceNote: '' } : { sizes: null, priceNote: '' })} /></div>}
-                        {onMenu(r) && <p className="text-[11.5px] text-[#B5462E] mt-1">Already on the menu</p>}
+                        {onMenu(r) && <p className="text-[11.5px] text-danger mt-1">Already on the menu</p>}
                       </td>
-                      <td className="px-2 py-2.5">{r.sizes ? <span className="text-[12px] text-muted whitespace-nowrap">By size</span> : <div className="flex items-center bg-sand rounded-lg pl-2 w-[104px]"><span className="text-muted text-[12px]">{symbol(cur)}</span><input aria-label="Price" value={r.price} inputMode="decimal" onChange={(e) => upd(r.key, { price: parseFloat(e.target.value.replace(/[^0-9.]/g, '')) || 0, ...(r.priceRange ? {} : { priceNote: '' }) })} className="w-full bg-transparent px-1 py-1.5 tabular-nums focus:outline-none" /></div>}</td>
+                      <td className="px-2 py-2.5">{r.sizes ? <span className="text-[12px] text-muted whitespace-nowrap">By size</span> : <div className="flex items-center bg-sand rounded-lg pl-2 w-[104px]"><span className="text-muted text-[12px]">{symbol(cur)}</span><input aria-label="Price" value={r.price} inputMode="decimal" onChange={(e) => upd(r.key, { price: parseFloat(e.target.value.replace(/[^0-9.]/g, '')) || 0, ...(r.priceRange ? {} : { priceNote: '' }) })} className="w-full bg-transparent px-1 py-1.5 tabular-nums" /></div>}</td>
                       <td className="px-2 py-2.5"><select aria-label="Section" value={r.category} onChange={(e) => upd(r.key, { category: e.target.value })} className="bg-sand rounded-lg px-2 py-1.5 max-w-[190px]">{categoryOptions.map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}</select></td>
                       <td className="px-2 py-2.5">
                         <div className="flex flex-wrap gap-1 w-[180px]">
@@ -285,8 +285,8 @@ export function Ingestor({ dispatch, toast, menu, onDone }) {
                       <td className="px-2 py-2.5">
                         <div className="flex gap-1">{['breakfast', 'lunch', 'dinner'].map((ml) => <button key={ml} onClick={() => upd(r.key, { meals: r.meals.includes(ml) ? r.meals.filter((x) => x !== ml) : [...r.meals, ml] })} aria-pressed={r.meals.includes(ml)} title={ml} className={'mini-chip capitalize ' + (r.meals.includes(ml) ? 'mini-chip-on' : '')}>{ml[0].toUpperCase()}</button>)}</div>
                       </td>
-                      <td className="px-2 py-2.5 tabular-nums"><span className={r.conf < 0.8 ? 'text-[#7A4B06] font-semibold' : 'text-veg'}>{Math.round(r.conf * 100)}%</span></td>
-                      <td className="px-2 py-2.5"><button onClick={() => setRows((rs) => rs.filter((x) => x.key !== r.key))} className="text-muted hover:text-[#B5462E]" aria-label={`Remove ${r.name}`}><Icon name="x" className="w-4 h-4" /></button></td>
+                      <td className="px-2 py-2.5 tabular-nums"><span className={r.conf < 0.8 ? 'text-amber-dark font-semibold' : 'text-veg'}>{Math.round(r.conf * 100)}%</span></td>
+                      <td className="px-2 py-2.5"><button onClick={() => setRows((rs) => rs.filter((x) => x.key !== r.key))} className="text-muted hover:text-danger" aria-label={`Remove ${r.name}`}><Icon name="x" className="w-4 h-4" /></button></td>
                     </tr>
                   ))}
                 </tbody>

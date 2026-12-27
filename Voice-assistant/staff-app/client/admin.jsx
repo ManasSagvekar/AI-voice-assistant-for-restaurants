@@ -49,7 +49,7 @@ function Connect() {
     try { await api('/api/admin/connect', 'POST', { username: username.trim(), password }); serviceChanged(); } catch (x) { setErr(x.message); setPassword(''); }
     setBusy(false);
   };
-  const field = 'w-full bg-sand rounded-xl px-4 py-3 focus:outline-none focus:ring-2 focus:ring-gold/50';
+  const field = 'w-full bg-sand rounded-xl px-4 py-3 focus:ring-2 focus:ring-gold/50';
   return (
     <main className="gutter min-h-[100vh] flex items-center justify-center">
       <form onSubmit={submit} className="w-full max-w-sm glass rounded-3xl p-8">
@@ -59,8 +59,8 @@ function Connect() {
         <input id="connect-user" autoComplete="username" autoFocus value={username} onChange={(e) => setUsername(e.target.value.slice(0, 64))} className={field} />
         <label htmlFor="connect-pass" className="label block mt-4 mb-2">Password</label>
         <input id="connect-pass" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value.slice(0, 200))} className={field} />
-        {err && <p className="text-sm text-[#B5462E] mt-2" role="alert">{err}</p>}
-        <button disabled={!username.trim() || !password || busy} className="btn-gold w-full justify-center mt-5 disabled:bg-[#CFC6B8]">{busy ? 'Connecting…' : 'Connect'}</button>
+        {err && <p className="text-sm text-danger mt-2" role="alert">{err}</p>}
+        <button disabled={!username.trim() || !password || busy} className="btn-gold w-full justify-center mt-5 disabled:bg-line-dark">{busy ? 'Connecting…' : 'Connect'}</button>
       </form>
     </main>
   );
@@ -85,9 +85,9 @@ function Login({ onIn, licensed }) {
         <p className="text-sm text-muted mt-1">Enter your {licensed ? '6-digit ' : ''}PIN. The owner can give everyone their own in the Staff tab.</p>
         <label htmlFor="staff-pin" className="label block mt-6 mb-2">Your PIN</label>
         <input id="staff-pin" type="password" inputMode="numeric" autoComplete="current-password" autoFocus value={pin} onChange={(e) => setPin(licensed ? e.target.value.replace(/\D/g, '').slice(0, 6) : e.target.value.slice(0, 32))}
-          className="w-full bg-sand rounded-xl px-4 py-3 text-lg tracking-[0.4em] focus:outline-none focus:ring-2 focus:ring-gold/50" />
-        {err && <p className="text-sm text-[#B5462E] mt-2" role="alert">{err}</p>}
-        <button disabled={!pin || (licensed && pin.length !== 6) || busy} className="btn-gold w-full justify-center mt-5 disabled:bg-[#CFC6B8]">{busy ? 'Signing in…' : 'Sign in'}</button>
+          className="w-full bg-sand rounded-xl px-4 py-3 text-lg tracking-[0.4em] focus:ring-2 focus:ring-gold/50" />
+        {err && <p className="text-sm text-danger mt-2" role="alert">{err}</p>}
+        <button disabled={!pin || (licensed && pin.length !== 6) || busy} className="btn-gold w-full justify-center mt-5 disabled:bg-line-dark">{busy ? 'Signing in…' : 'Sign in'}</button>
         <p className="text-[12px] text-muted mt-5">Guests use the table tablets at /table/1, /table/2 and so on. They can't open this page.</p>
       </form>
       {licensed && <div className="w-full max-w-sm text-center"><LeaveRestaurant restaurant={restaurant} /></div>}
@@ -161,7 +161,7 @@ function Dashboard({ toast, onLogout, onExpired, service }) {
       <header className="sticky z-50 pt-3 pb-2 gutter" style={{ top: 'env(safe-area-inset-top, 0px)' }}>
         <nav className="max-w-[1400px] mx-auto glass-nav rounded-2xl px-3 sm:px-5 py-2.5 flex flex-wrap items-center gap-x-4 gap-y-2">
           <div className="mr-auto"><Brand sub="RESTAURANT STAFF" /></div>
-          {openRequests > 0 && <span className="flex items-center gap-1.5 text-xs font-semibold text-[#8A2E1C] bg-[#FBEAE6] rounded-full px-2.5 py-1.5"><Icon name="bell" className="w-3.5 h-3.5" />{openRequests} waiting</span>}
+          {openRequests > 0 && <span className="flex items-center gap-1.5 text-xs font-semibold text-danger-dark bg-danger-wash rounded-full px-2.5 py-1.5"><Icon name="bell" className="w-3.5 h-3.5" />{openRequests} waiting</span>}
           <a href="/kitchen" target="_blank" rel="noopener" className="flex items-center gap-1.5 text-sm text-muted hover:text-ink"><Icon name="kitchen" className="w-4 h-4" />Kitchen screen</a>
           <a href="/floor" target="_blank" rel="noopener" className="flex items-center gap-1.5 text-sm text-muted hover:text-ink"><Icon name="phone" className="w-4 h-4" />Floor view</a>
           <SoundToggle sound={sound} setSound={setSound} />
@@ -214,7 +214,7 @@ function Admin({ state, dispatch, now, toast, activeOrders, openRequests }) {
       {ticket && <TicketDialog order={ticket} onClose={() => setTicket(null)} />}
       {voiding && <VoidDialog order={voiding} dispatch={dispatch} toast={toast} onClose={() => setVoiding(null)} />}
       {state.meta && state.meta.billingSet === false && me.can('settings') && (
-        <div className="max-w-[1400px] mx-auto mb-3 rounded-xl bg-[#FFF4E5] border border-[#EBC88F] px-4 py-2.5 text-sm text-[#7A4B06] flex flex-wrap items-center justify-between gap-2">
+        <div className="max-w-[1400px] mx-auto mb-3 rounded-xl bg-amber-wash border border-amber-line px-4 py-2.5 text-sm text-amber-dark flex flex-wrap items-center justify-between gap-2">
           <span>Bills show no tax until you set your rate.</span>
           <button className="font-semibold underline" onClick={() => setTab('settings')}>Set it in Settings, Tax and bill</button>
         </div>
@@ -241,7 +241,7 @@ function Admin({ state, dispatch, now, toast, activeOrders, openRequests }) {
           <div className="flex gap-6 min-w-max" role="tablist">
             {tabs.map(([id, label, n]) => (
               <button key={id} role="tab" aria-selected={tab === id} onClick={() => setTab(id)} className={'pb-3 text-sm flex items-center gap-2 border-b-2 -mb-px transition ' + (tab === id ? 'border-gold text-ink font-semibold' : 'border-transparent text-muted hover:text-ink')}>
-                {label}{n ? <span className={'text-[11px] px-1.5 rounded-full tabular-nums ' + (tab === id ? 'bg-gold text-white' : 'bg-sand text-muted')}>{n}</span> : null}
+                {label}{n ? <span className={'text-[11px] px-1.5 rounded-full tabular-nums ' + (tab === id ? 'bg-gold text-ink' : 'bg-sand text-muted')}>{n}</span> : null}
               </button>
             ))}
           </div>

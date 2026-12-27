@@ -4,7 +4,7 @@ import { fmt } from '../../shared/engine.js';
 import { useState, useEffect, useCallback, useContext, RestaurantContext, api, tableName, Icon } from '../../client/ui.jsx';
 import { MeContext, RefundDialog } from './money.jsx';
 
-const field = 'w-full bg-sand rounded-lg px-2 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-gold/50';
+const field = 'w-full bg-sand rounded-lg px-2 py-1.5 text-sm focus:ring-2 focus:ring-gold/50';
 const when = (t) => new Date(t).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 const METHODS = [['cash', 'Cash'], ['card', 'Card'], ['upi', 'UPI'], ['other', 'Other']];
 
@@ -88,7 +88,7 @@ export function ReportView({ state, dispatch, toast, onReprint }) {
           <p className="label">By payment method</p>
           {METHODS.map(([k, l]) => (
             <div key={k} className="flex justify-between gap-3 tabular-nums"><span>{l} <span className="text-muted">({r.byMethod[k].count})</span></span>
-              <span>{fmt(r.byMethod[k].amount)}{r.byMethod[k].tips ? <span className="text-muted"> + {fmt(r.byMethod[k].tips)} tips</span> : null}{r.byMethod[k].refunds ? <span className="text-[#B5462E]"> − {fmt(r.byMethod[k].refunds)}</span> : null}</span></div>
+              <span>{fmt(r.byMethod[k].amount)}{r.byMethod[k].tips ? <span className="text-muted"> + {fmt(r.byMethod[k].tips)} tips</span> : null}{r.byMethod[k].refunds ? <span className="text-danger"> − {fmt(r.byMethod[k].refunds)}</span> : null}</span></div>
           ))}
           {r.people.length > 0 && <><p className="label mt-3">Taken by</p>{r.people.map((p) => <div key={p.name} className="flex justify-between tabular-nums"><span>{p.name} <span className="text-muted">({p.payments})</span></span><span>{fmt(p.amount)}</span></div>)}</>}
           {r.topDishes.length > 0 && <><p className="label mt-3">Best sellers</p>{r.topDishes.slice(0, 5).map((d) => <div key={d.name} className="flex justify-between tabular-nums"><span className="min-w-0 truncate">{d.qty} × {d.name}</span><span>{fmt(d.total)}</span></div>)}</>}
@@ -100,7 +100,7 @@ export function ReportView({ state, dispatch, toast, onReprint }) {
             <label className="block"><span className="text-[12px] text-muted block mb-1">Cash counted now</span><input value={counted} inputMode="decimal" onChange={(e) => setCounted(e.target.value.replace(/[^0-9.]/g, ''))} placeholder="Count the drawer" className={field} /></label>
           </div>
           <p className="text-sm">Cash expected: <strong className="tabular-nums">{fmt(r.expectedCash)}</strong>
-            {counted !== '' && <span className={Number(counted) === r.expectedCash ? ' text-veg' : ' text-[#B5462E]'}> · {Number(counted) === r.expectedCash ? 'matches' : `${Number(counted) > r.expectedCash ? 'over' : 'short'} by ${fmt(Math.abs(Number(counted) - r.expectedCash))}`}</span>}</p>
+            {counted !== '' && <span className={Number(counted) === r.expectedCash ? ' text-veg' : ' text-danger'}> · {Number(counted) === r.expectedCash ? 'matches' : `${Number(counted) > r.expectedCash ? 'over' : 'short'} by ${fmt(Math.abs(Number(counted) - r.expectedCash))}`}</span>}</p>
           <p className="text-[12px] text-muted">Opening cash, plus cash payments and cash tips, minus cash refunds. {r.voids.count ? `${r.voids.count} void${r.voids.count === 1 ? '' : 's'} (${fmt(r.voids.amount)}) today.` : ''}{r.replacedInvoices.length ? ` ${r.replacedInvoices.length} bill${r.replacedInvoices.length === 1 ? ' was' : 's were'} replaced by a newer one.` : ''}</p>
           <button className="btn-gold self-start py-2" onClick={closeDay}>Close the day</button>
         </section>
@@ -117,10 +117,10 @@ export function ReportView({ state, dispatch, toast, onReprint }) {
                   <td className="px-2 py-2 whitespace-nowrap">{p.invoice || '—'}</td>
                   <td className="px-2 py-2">{tableName(p.table)}</td>
                   <td className="px-2 py-2">{p.method.toUpperCase()}{p.by ? <span className="text-muted"> · {p.by}</span> : null}</td>
-                  <td className="px-2 py-2 text-right tabular-nums whitespace-nowrap">{fmt(p.amount)}{p.discount > 0 && <span className="text-muted"> (−{fmt(p.discount)})</span>}{p.refunded > 0 && <span className="text-[#B5462E]"> · {fmt(p.refunded)} refunded</span>}</td>
+                  <td className="px-2 py-2 text-right tabular-nums whitespace-nowrap">{fmt(p.amount)}{p.discount > 0 && <span className="text-muted"> (−{fmt(p.discount)})</span>}{p.refunded > 0 && <span className="text-danger"> · {fmt(p.refunded)} refunded</span>}</td>
                   <td className="px-4 py-2 text-right whitespace-nowrap">
                     {p.invoice && <button className="text-gold-dark hover:underline" onClick={() => onReprint(p.invoice)}>Receipt</button>}
-                    {p.refunded < p.amount && <button className="ml-4 text-muted hover:text-[#B5462E]" onClick={() => setRefunding(p)}>Refund{me.can('refund') ? '' : '…'}</button>}
+                    {p.refunded < p.amount && <button className="ml-4 text-muted hover:text-danger" onClick={() => setRefunding(p)}>Refund{me.can('refund') ? '' : '…'}</button>}
                   </td>
                 </tr>
               ))}
@@ -138,7 +138,7 @@ export function ReportView({ state, dispatch, toast, onReprint }) {
                   <td className="px-4 py-2 whitespace-nowrap">{when(c.at)}</td>
                   <td className="px-2 py-2">{c.by}</td>
                   <td className="px-2 py-2 text-right tabular-nums">{fmt(c.report.takings)}</td>
-                  <td className={'px-2 py-2 text-right tabular-nums ' + (c.difference ? 'text-[#B5462E]' : 'text-muted')}>{c.difference === null ? 'Not counted' : c.difference === 0 ? 'Cash matched' : `Cash ${c.difference > 0 ? 'over' : 'short'} ${fmt(Math.abs(c.difference))}`}</td>
+                  <td className={'px-2 py-2 text-right tabular-nums ' + (c.difference ? 'text-danger' : 'text-muted')}>{c.difference === null ? 'Not counted' : c.difference === 0 ? 'Cash matched' : `Cash ${c.difference > 0 ? 'over' : 'short'} ${fmt(Math.abs(c.difference))}`}</td>
                   <td className="px-4 py-2 text-right"><button className="text-gold-dark hover:underline" onClick={() => setPrinting({ r: c.report, close: c })}>View</button></td>
                 </tr>
               ))}

@@ -27,16 +27,16 @@ export function OrderQueue({ orders, dispatch, now, undoMs = 60000, onVoid, onTi
                     <span className="text-[11.5px] text-muted">{o.id} · {ago(now - o.createdAt)}</span>
                   </div>
                   <ul className="mt-2 text-[13px] flex flex-col gap-0.5">
-                    {o.lines.map((l) => <li key={l.name + l.mods.join()} className="flex justify-between gap-2"><span className="min-w-0">{l.qty} × {l.name}{l.mods.length ? <strong className="text-[#8A2E1C]"> · {modsText(l.mods)}</strong> : null}</span></li>)}
+                    {o.lines.map((l) => <li key={l.name + l.mods.join()} className="flex justify-between gap-2"><span className="min-w-0">{l.qty} × {l.name}{l.mods.length ? <strong className="text-danger-dark"> · {modsText(l.mods)}</strong> : null}</span></li>)}
                   </ul>
-                  {o.note && <p className="mt-2 text-[12px] font-semibold bg-[#FFF4E5] text-[#7A4B06] rounded-lg px-2 py-1">{o.note}</p>}
+                  {o.note && <p className="mt-2 text-[12px] font-semibold bg-amber-wash text-amber-dark rounded-lg px-2 py-1">{o.note}</p>}
                   {status === 'received' && now - o.createdAt < undoMs && <p className="mt-2 text-[11.5px] text-muted">The guest can still take this back for {mmss(undoMs - (now - o.createdAt))}</p>}
                   {status === 'served' && <div className="mt-3 text-[12px] tabular-nums"><span className="text-muted">Served {ago(now - o.servedAt)}</span></div>}
                   <div className="mt-3 flex items-center justify-between gap-2">
                     <span className="flex items-center gap-3">
                       <span className="font-serif tabular-nums">{fmt(o.total)}</span>
                       {onTicket && <button className="text-[12px] text-muted hover:text-ink" onClick={() => onTicket(o)} title="Print the kitchen ticket again"><Icon name="printer" className="w-3.5 h-3.5 inline" /> Ticket</button>}
-                      {onVoid && !o.paid && <button className="text-[12px] text-muted hover:text-[#B5462E]" onClick={() => onVoid(o)}>Void</button>}
+                      {onVoid && !o.paid && <button className="text-[12px] text-muted hover:text-danger" onClick={() => onVoid(o)}>Void</button>}
                     </span>
                     {action && <button onClick={() => dispatch({ type: 'ADVANCE_ORDER', id: o.id, from: status })} className={status === 'received' ? 'btn-gold py-1.5 px-3 text-[13px]' : 'btn-outline py-1.5 px-3 text-[13px]'}>{action}</button>}
                   </div>
@@ -50,7 +50,7 @@ export function OrderQueue({ orders, dispatch, now, undoMs = 60000, onVoid, onTi
   );
 }
 
-export const ANSWER = { contains: ['Told: contains it', 'text-ink'], free: ['Told: not in this dish', 'text-veg'], unknown: ['Not confirmed: server called', 'text-[#8A2E1C]'] };
+export const ANSWER = { contains: ['Told: contains it', 'text-ink'], free: ['Told: not in this dish', 'text-veg'], unknown: ['Not confirmed: server called', 'text-danger-dark'] };
 export function AllergyLog({ entries, now }) {
   if (!entries.length) return null;
   return (
@@ -101,7 +101,7 @@ export function Requests({ requests, allergenLog, dispatch, now, printBill, onSe
 }
 
 // Whether the licence is working, with what to do when it isn't.
-export const HEALTH_LOOK = { ok: ['bg-[#2E7D4F]', 'Working'], warn: ['bg-[#E8A84C]', 'Needs a look'], down: ['bg-[#B5462E]', 'Not working'] };
+export const HEALTH_LOOK = { ok: ['bg-veg', 'Working'], warn: ['bg-amber', 'Needs a look'], down: ['bg-danger', 'Not working'] };
 export function HealthView({ health, now, onCheck }) {
   if (!health) return <Loading label="Checking the system…" />;
   const worst = health.checks.filter((c) => c.status === 'down').length;
@@ -120,7 +120,7 @@ export function HealthView({ health, now, onCheck }) {
               <span className="flex items-center gap-1.5 text-[12px] text-muted"><span className={'w-2.5 h-2.5 rounded-full ' + HEALTH_LOOK[c.status][0]} />{HEALTH_LOOK[c.status][1]}</span>
             </div>
             <p className="text-sm text-ink break-words">{c.detail}</p>
-            {c.fix && <p className="text-[13px] text-[#7A4B06] mt-1">{c.fix}</p>}
+            {c.fix && <p className="text-[13px] text-amber-dark mt-1">{c.fix}</p>}
           </article>
         ))}
       </div>
@@ -129,7 +129,7 @@ export function HealthView({ health, now, onCheck }) {
 }
 
 export function SecurityLog({ entries, now }) {
-  const tone = { guardrail: 'bg-[#FBEAE6] text-[#8A2E1C]', schema: 'bg-[#EEF1F6] text-[#3A4A66]', ratelimit: 'bg-[#FFF4E5] text-[#7A4B06]' };
+  const tone = { guardrail: 'bg-danger-wash text-danger-dark', schema: 'bg-sand text-ink', ratelimit: 'bg-amber-wash text-amber-dark' };
   return (
     <div className="grid lg:grid-cols-[minmax(0,1fr)_320px] gap-5 items-start">
       <div className="glass rounded-2xl overflow-x-auto">
@@ -192,7 +192,7 @@ export function KitchenScreen({ state, dispatch, now, online, sound, setSound, o
         {/* With a kitchen printer set up, tickets print there by themselves; this browser print is the backup. */}
         <label className="flex items-center gap-2 text-sm cursor-pointer"><input type="checkbox" checked={autoPrint} onChange={() => setAutoPrint((v) => !v)} className="w-4 h-4" />{state.printerSettings && state.printerSettings.kitchen ? 'Also print from this screen' : 'Print new tickets'}</label>
         <button onClick={() => { setSound((s) => !s); if (!sound) chime('order'); }} className="flex items-center gap-1.5 text-sm text-cream/80 hover:text-cream" aria-pressed={sound}><Icon name={sound ? 'volume' : 'mute'} className="w-4 h-4" />{sound ? 'Sound on' : 'Sound off'}</button>
-        <span className={'flex items-center gap-1.5 text-xs ' + (online ? 'text-[#9FD8B4]' : 'text-[#F3C27A]')}><span className={'w-2 h-2 rounded-full ' + (online ? 'bg-[#5FBF85]' : 'bg-[#E8A84C] animate-pulse')} />{online ? 'Live' : 'Reconnecting'}</span>
+        <span className={'flex items-center gap-1.5 text-xs ' + (online ? 'text-veg-light' : 'text-amber-light')}><span className={'w-2 h-2 rounded-full ' + (online ? 'bg-veg-bright' : 'bg-amber animate-pulse')} />{online ? 'Live' : 'Reconnecting'}</span>
         {onLogout && <button onClick={onLogout} className="flex items-center gap-1.5 text-sm text-cream/80 hover:text-cream"><Icon name="logout" className="w-4 h-4" />Log out</button>}
       </header>
       {!tickets.length && <p className="text-center text-cream/60 text-xl mt-24">No open tickets. New orders appear here with a sound.</p>}
@@ -203,18 +203,18 @@ export function KitchenScreen({ state, dispatch, now, online, sound, setSound, o
           const soon = age > o.prepMins * 60e3 * 0.75;
           const undoLeft = o.status === 'received' ? undoMs - age : 0;
           return (
-            <article key={o.id} className={'rounded-2xl bg-[#FBF7F0] text-ink overflow-hidden ' + (printing === o.id ? 'print-ticket' : '')}>
-              <div className={'px-4 py-3 flex items-center justify-between gap-3 ' + (late ? 'bg-[#B5462E] text-white' : soon ? 'bg-[#E8A84C] text-ink' : 'bg-[#2E7D4F] text-white')}>
+            <article key={o.id} className={'rounded-2xl bg-cream text-ink overflow-hidden ' + (printing === o.id ? 'print-ticket' : '')}>
+              <div className={'px-4 py-3 flex items-center justify-between gap-3 ' + (late ? 'bg-danger text-white' : soon ? 'bg-amber text-ink' : 'bg-veg text-white')}>
                 <span className="font-serif text-3xl">{tableName(o.table)}</span>
                 <span className="text-right leading-tight"><span className="block font-mono text-2xl tabular-nums">{mmss(age)}</span><span className="text-[11px] opacity-85">{o.id} · target {o.prepMins} min</span></span>
               </div>
               <ul className="px-4 py-3 flex flex-col gap-1.5 text-[19px] leading-snug">
                 {o.lines.map((l) => (
-                  <li key={l.name + l.mods.join()}><span className="font-bold tabular-nums">{l.qty} ×</span> {l.name}{l.mods.length > 0 && <strong className="block text-[16px] text-[#8A2E1C] uppercase tracking-wide">{modsText(l.mods)}</strong>}</li>
+                  <li key={l.name + l.mods.join()}><span className="font-bold tabular-nums">{l.qty} ×</span> {l.name}{l.mods.length > 0 && <strong className="block text-[16px] text-danger-dark uppercase tracking-wide">{modsText(l.mods)}</strong>}</li>
                 ))}
               </ul>
-              {o.note && <p className="mx-4 mb-3 rounded-lg bg-[#FFE7B8] text-[#5A3604] px-3 py-2 text-[16px] font-bold">{o.note}</p>}
-              {undoLeft > 0 && <p className="mx-4 mb-2 text-[13px] text-[#7A4B06]">Guest can still take this back for {mmss(undoLeft)}</p>}
+              {o.note && <p className="mx-4 mb-3 rounded-lg bg-amber-soft text-amber-deep px-3 py-2 text-[16px] font-bold">{o.note}</p>}
+              {undoLeft > 0 && <p className="mx-4 mb-2 text-[13px] text-amber-dark">Guest can still take this back for {mmss(undoLeft)}</p>}
               <div className="px-4 pb-4 flex gap-2 no-print">
                 <button onClick={() => dispatch({ type: 'ADVANCE_ORDER', id: o.id, from: o.status })} className={'flex-1 justify-center text-base py-3 ' + (o.status === 'received' ? 'btn-gold' : 'btn-outline')}>{o.status === 'received' ? 'Start cooking' : 'Bump · served'}</button>
                 <button onClick={() => setPrinting(o.id)} className="btn-outline px-3" aria-label={`Print ticket for ${tableName(o.table)}`}><Icon name="printer" className="w-5 h-5" /></button>
@@ -265,14 +265,14 @@ export function FloorView({ state, dispatch, now, online, sound, setSound, onLog
           </div>
         )}
       </section>
-      <h2 className="font-serif text-xl mt-5 mb-2">Waiting for you {open.length > 0 && <span className="text-[#8A2E1C]">· {open.length}</span>}</h2>
+      <h2 className="font-serif text-xl mt-5 mb-2">Waiting for you {open.length > 0 && <span className="text-danger-dark">· {open.length}</span>}</h2>
       {!open.length && <p className="text-sm text-muted">Nobody is waiting. New calls play a sound and vibrate this phone.</p>}
       <ul className="flex flex-col gap-2.5">
         {open.map((r) => (
           <li key={r.id} className={'glass rounded-2xl p-4 ' + (r.status === 'open' ? 'shadow-[0_0_0_3px_rgba(200,149,71,0.35)]' : '')}>
             <div className="flex items-baseline justify-between gap-2">
               <span className="font-serif text-2xl">{tableName(r.table)}</span>
-              <span className={'tabular-nums text-sm font-semibold ' + (now - r.at > 180e3 ? 'text-[#B5462E]' : 'text-muted')}>{mmss(now - r.at)}</span>
+              <span className={'tabular-nums text-sm font-semibold ' + (now - r.at > 180e3 ? 'text-danger' : 'text-muted')}>{mmss(now - r.at)}</span>
             </div>
             <p className="font-medium mt-0.5">{r.type === 'bill' ? 'Bill requested' : 'Server called'}{r.status === 'acknowledged' ? ' · on the way' : ''}</p>
             <p className="text-[13px] text-muted">{r.detail}</p>

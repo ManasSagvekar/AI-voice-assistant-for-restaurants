@@ -41,7 +41,7 @@ export function ConfirmOrder({ menu, cart, note, upsell, onSend, onClose, onAddU
             );
           })}
         </ul>
-        {note && <p className="mt-3 text-[13px] bg-[#FFF4E5] text-[#7A4B06] rounded-lg px-3 py-2"><strong>{t.specialInstructions}:</strong> {note}</p>}
+        {note && <p className="mt-3 text-[13px] bg-amber-wash text-amber-dark rounded-lg px-3 py-2"><strong>{t.specialInstructions}:</strong> {note}</p>}
         {upsell && (
           <div className="mt-4 rounded-2xl border border-gold/60 bg-gold-wash p-3 flex items-center gap-3">
             <div className="w-14 h-14 rounded-xl overflow-hidden shrink-0 bg-sand"><DishImage item={upsell.item} /></div>
@@ -61,7 +61,7 @@ export function ConfirmOrder({ menu, cart, note, upsell, onSend, onClose, onAddU
         </div>
         <div className="mt-5 grid grid-cols-2 gap-3">
           <button className="btn-outline justify-center" onClick={onClose}>{t.keepEditing}</button>
-          <button className="btn-gold justify-center disabled:bg-[#CFC6B8]" disabled={!lines.length || sending} onClick={async () => { setSending(true); await onSend(); setSending(false); }}>{t.sendToKitchen}</button>
+          <button className="btn-gold justify-center disabled:bg-line-dark" disabled={!lines.length || sending} onClick={async () => { setSending(true); await onSend(); setSending(false); }}>{t.sendToKitchen}</button>
         </div>
       </div>
     </div>
@@ -119,7 +119,7 @@ export function CartDrawer({ open, onClose, table, menu, cart, note, saveNote, c
         <div className="flex-1 overflow-y-auto px-5 py-4 flex flex-col gap-5">
           {liveFeed.length > 0 && (
             <section>
-              <p className="label mb-2 flex items-center gap-2"><span className="w-1.5 h-1.5 rounded-full bg-[#B5462E] animate-pulse" /> Live updates</p>
+              <p className="label mb-2 flex items-center gap-2"><span className="w-1.5 h-1.5 rounded-full bg-danger animate-pulse" /> Live updates</p>
               <ul className="flex flex-col gap-1">
                 {liveFeed.slice(0, 4).map((f, i) => <li key={f.id} className={'text-[12.5px] ' + (i === 0 ? 'text-ink feed-in' : 'text-muted')}>{f.text}</li>)}
               </ul>
@@ -142,7 +142,7 @@ export function CartDrawer({ open, onClose, table, menu, cart, note, saveNote, c
                           <p className="tabular-nums text-[14px]">{item.available ? fmt(p.total) : '—'}</p>
                         </div>
                         {l.mods.length > 0 && <p className="text-[12px] text-muted mt-0.5">{l.mods.map((k) => MODIFIERS[k].label + (modPrice(k) ? ` +${fmt(modPrice(k))}` : '')).join(' · ')}</p>}
-                        {!item.available && <p className="text-[12px] text-[#B5462E] mt-0.5">Unavailable tonight. It won't be sent to the kitchen.</p>}
+                        {!item.available && <p className="text-[12px] text-danger mt-0.5">Unavailable tonight. It won't be sent to the kitchen.</p>}
                         <div className="flex items-center gap-2 mt-2">
                           <div className="flex items-center border border-line rounded-full bg-white">
                             <button className="w-8 h-8" onClick={() => call(`/cart/${l.id}`, 'PATCH', { delta: -1 })} aria-label="Decrease">{'−'}</button>
@@ -150,7 +150,7 @@ export function CartDrawer({ open, onClose, table, menu, cart, note, saveNote, c
                             <button className="w-8 h-8" onClick={() => call(`/cart/${l.id}`, 'PATCH', { delta: 1 })} aria-label="Increase">+</button>
                           </div>
                           <span className="text-[11.5px] text-muted tabular-nums">{fmt(p.unit)} each</span>
-                          <button className="ml-auto text-[12px] text-muted hover:text-[#B5462E]" onClick={() => call(`/cart/${l.id}`, 'DELETE')}>Remove</button>
+                          <button className="ml-auto text-[12px] text-muted hover:text-danger" onClick={() => call(`/cart/${l.id}`, 'DELETE')}>Remove</button>
                         </div>
                       </div>
                     </li>
@@ -162,13 +162,13 @@ export function CartDrawer({ open, onClose, table, menu, cart, note, saveNote, c
           <section>
             <label htmlFor={`note-${table}`} className="label mb-1.5 block">{t.specialInstructions}</label>
             <textarea id={`note-${table}`} value={draft} onFocus={() => { editing.current = true; }} onBlur={() => { editing.current = false; }} onChange={(e) => onNote(e.target.value.slice(0, 200))} rows={2} placeholder={t.notePlaceholder}
-              className="w-full rounded-xl border border-line bg-white px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-gold/50 resize-none" />
+              className="w-full rounded-xl border border-line bg-white px-3 py-2 text-sm focus:ring-2 focus:ring-gold/50 resize-none" />
           </section>
           <section className="rounded-2xl bg-white/70 border border-white/80 p-4 text-sm tabular-nums">
             <AmountRows tot={tot} t={t} />
             <div className="flex justify-between font-serif text-xl mt-2 pt-2 border-t border-line"><span>{t.total}</span><span>{fmt(tot.total)}</span></div>
             <p className="text-[11px] text-muted mt-2">Prices are calculated by the restaurant's pricing engine.</p>
-            <button onClick={onSend} disabled={!cart.length} className="btn-gold w-full justify-center mt-3 disabled:bg-[#CFC6B8] disabled:cursor-not-allowed">{t.sendToKitchen}</button>
+            <button onClick={onSend} disabled={!cart.length} className="btn-gold w-full justify-center mt-3 disabled:bg-line-dark disabled:cursor-not-allowed">{t.sendToKitchen}</button>
           </section>
           {orders.length > 0 && (
             <section>
@@ -180,7 +180,7 @@ export function CartDrawer({ open, onClose, table, menu, cart, note, saveNote, c
                     <li key={o.id} className="rounded-xl bg-white/70 border border-white/80 px-3 py-2.5 text-sm flex items-center justify-between gap-2">
                       <div className="min-w-0"><span className="font-medium">{o.id}</span><span className="text-muted"> · {o.lines.reduce((s, l) => s + l.qty, 0)} items · {fmt(o.total)}</span></div>
                       {left > 0
-                        ? <button onClick={() => undoOrder(o.id)} className="shrink-0 flex items-center gap-1 rounded-full border border-line px-2.5 py-1 text-[12px] font-medium hover:border-[#B5462E] hover:text-[#B5462E]"><Icon name="undo" className="w-3.5 h-3.5" />{t.undoFor(mmss(left))}</button>
+                        ? <button onClick={() => undoOrder(o.id)} className="shrink-0 flex items-center gap-1 rounded-full border border-line px-2.5 py-1 text-[12px] font-medium hover:border-danger hover:text-danger"><Icon name="undo" className="w-3.5 h-3.5" />{t.undoFor(mmss(left))}</button>
                         : <StatusPill status={o.status} />}
                     </li>
                   );

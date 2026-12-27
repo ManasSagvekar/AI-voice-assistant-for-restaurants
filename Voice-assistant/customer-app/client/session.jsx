@@ -25,8 +25,8 @@ export function Standby({ table, menu, onStart, t }) {
   const { restaurant } = useContext(RestaurantContext);
   const { prefs } = usePrefs();
   const dish = menu.find((m) => m.available);
-  const examples = { en: [['"Something spicy and vegetarian"', 'Filters the menu to match'], ...(dish ? [[`"${dish.name}, please"`, 'Adds it to your order']] : []), ['"Split the bill four ways"', 'Lets your server know']] }[prefs.lang]
-    || samplePhrases(menu, prefs.lang).slice(0, 3).map((q) => [`"${q}"`, '']);
+  const examples = { en: [['“Something spicy and vegetarian”', 'Filters the menu to match'], ...(dish ? [[`“${dish.name}, please”`, 'Adds it to your order']] : []), ['“Split the bill four ways”', 'Lets your server know']] }[prefs.lang]
+    || samplePhrases(menu, prefs.lang).slice(0, 3).map((q) => [`“${q}”`, '']);
   return (
     <section className="max-w-[1400px] mx-auto mt-3 cursor-pointer" onClick={() => onStart(false)}>
       <div className="glass relative overflow-hidden rounded-[28px] px-6 py-14 sm:py-20 text-center">
@@ -44,7 +44,7 @@ export function Standby({ table, menu, onStart, t }) {
         <div className="relative mt-12 grid grid-cols-1 sm:grid-cols-3 gap-4 max-w-2xl mx-auto text-left">
           {examples.map(([q, a]) => (
             <div key={q} className="glass-chip rounded-xl border px-4 py-3">
-              <p className="font-serif italic text-ink">{q}</p>
+              <p className="font-serif italic text-ink indent-[-0.4em]">{q}</p>
               {a && <p className="text-xs text-muted mt-1">{a}</p>}
             </div>
           ))}
@@ -59,7 +59,7 @@ export function StillThere({ remaining, onStay }) {
   return (
     <div className="fixed inset-0 z-[60] bg-ink/40 backdrop-blur-[2px] flex items-center justify-center gutter" onClick={onStay}>
       <div className="glass-strong rounded-3xl shadow-2xl max-w-sm w-full p-7 text-center" role="alertdialog" aria-labelledby="still-title">
-        <div className="mx-auto w-16 h-16 rounded-full bg-[#FBEAE6] text-[#B5462E] flex items-center justify-center font-serif text-3xl tabular-nums">{remaining}</div>
+        <div className="mx-auto w-16 h-16 rounded-full bg-danger-wash text-danger flex items-center justify-center font-serif text-3xl tabular-nums">{remaining}</div>
         <h2 id="still-title" className="font-serif text-2xl mt-4">{t.stillThere}</h2>
         <p className="text-muted text-sm mt-2">{t.resetting(remaining)}</p>
         <button className="btn-gold mt-5 w-full justify-center" onClick={onStay}>{t.stillHere}</button>
