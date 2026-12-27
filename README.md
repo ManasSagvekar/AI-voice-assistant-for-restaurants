@@ -18,6 +18,7 @@ Crisp is a restaurant ordering system with a voice-enabled guest tablet, a live 
 | [`Voice-assistant/`](./Voice-assistant/) | Guest and staff apps, Node.js server, SQLite storage, and optional Whisper service |
 | [`Admin/`](./Admin/) | Next.js super-admin portal |
 | [`supabase/migrations/`](./supabase/migrations/) | Supabase schema, policies, and licensing/billing migrations |
+| [`docs/`](./docs/) | [Hardware to buy](./docs/hardware.md) for a restaurant, and the [real-world test plan](./docs/real-world-test-plan.md) before the first paying restaurant |
 
 The two apps can run independently during development. The Voice Assistant is the restaurant-facing application; the Admin app is optional unless you need centralized restaurant accounts and licensing.
 

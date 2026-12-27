@@ -144,7 +144,7 @@ if (-not $NoAutostart) {
 
 Step 'Done'
 Write-Host @"
-   Open http://localhost:3000/admin on this computer to connect it to the restaurant account.
+   Open http://localhost:3000/restaurant on this computer to connect it to the restaurant account.
    Tablets: open http://<this computer's address>:3000/tablet-setup on each one (README, "Setting up a restaurant computer").
    Logs:    $Root\data\logs
    For power cuts, set this computer to sign in by itself (README, "Setting up a restaurant computer").

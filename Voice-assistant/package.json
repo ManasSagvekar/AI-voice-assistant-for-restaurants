@@ -14,7 +14,8 @@
     "test": "node --disable-warning=ExperimentalWarning --test",
     "whisper": "node scripts/whisper.js",
     "supervise": "node scripts/supervise.mjs",
-    "update": "node scripts/supervise.mjs --update-now"
+    "update": "node scripts/supervise.mjs --update-now",
+    "loadtest": "node scripts/loadtest.mjs"
   },
   "devDependencies": {
     "@ricky0123/vad-web": "0.0.31",

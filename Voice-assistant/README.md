@@ -85,6 +85,10 @@ At sign-in, Windows runs `npm run supervise` (Task Scheduler, **Crisp restaurant
 
 While the computer is connected to a restaurant, it reports to the Admin app every two minutes (needs the `20261227000000_device_heartbeat.sql` migration), so the Admin dashboard shows whether each restaurant's computer is on and which version it runs.
 
+What to buy is in [`../docs/hardware.md`](../docs/hardware.md), and what to test before opening in [`../docs/real-world-test-plan.md`](../docs/real-world-test-plan.md).
+
+**Load test.** `npm run loadtest` starts a throwaway server with a temporary database and runs 20 simulated tablets and 3 staff screens against it for 2 minutes, ordering, calling staff and asking for bills, then prints how fast each kind of request was answered (`--tablets`, `--staff`, `--minutes`, `--assistant`). Each tablet gets its own network address, so the per-device limits apply as on the floor. It doesn't touch the restaurant's data unless pointed at a running server with `--url ... --pin ... --yes`. On this development laptop, 60 tablets and 5 staff screens were answered within 36 ms for 95% of requests. Speech recognition isn't included.
+
 Checklist for the computer:
 
 - **After a power cut**: set Windows to sign in by itself (`netplwiz`, or Microsoft's Autologon tool), and in the computer's BIOS set "Restore on AC power loss" to On. A small UPS covers short cuts and protects the database.
@@ -211,6 +215,7 @@ Two separate front-end apps share one backend:
 - `shared/engine.js`: menu/pricing/guardrail logic used by both the server and the browser
 - `shared/menuparse.js`: reads an uploaded menu's text into sections and dishes (staff browser, tested in Node)
 - `server/health.js`: the Health tab's cards (licence, and whether Claude or the built-in matcher understands speech)
+- `scripts/loadtest.mjs`: the load test
 - `scripts/supervise.mjs`, `scripts/setup-windows.ps1`: keeping the server running and updated on a restaurant computer, and setting one up
 - `server/brain.js`: asks the Admin app (and through it, Claude) what a guest meant, with the built-in matcher as the fallback
 - `server/printer.js`: kitchen tickets, bills and reports for network receipt printers (ESC/POS)
