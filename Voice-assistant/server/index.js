@@ -4,8 +4,8 @@
 import http from 'node:http';
 import https from 'node:https';
 import { readFile, mkdir } from 'node:fs/promises';
-import { chmodSync, existsSync, mkdirSync } from 'node:fs';
-import { spawnSync } from 'node:child_process';
+import { chmodSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash, createHmac, randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
 import os from 'node:os';
 import path from 'node:path';
@@ -25,6 +25,13 @@ import { createTls, networkAddresses } from './tls.js';
 import { isLang } from '../shared/i18n.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+// Shown on the Admin dashboard: the package version and, in a git checkout, the commit.
+const APP_VERSION = (() => {
+  let v = '';
+  try { v = JSON.parse(readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version; } catch { /* unreadable */ }
+  try { v += '+' + execFileSync('git', ['rev-parse', '--short', 'HEAD'], { cwd: ROOT, stdio: ['ignore', 'pipe', 'ignore'], timeout: 3000 }).toString().trim(); } catch { /* not a git checkout */ }
+  return v;
+})();
 try { process.loadEnvFile(path.join(ROOT, '.env')); } catch { /* no .env file; use the real environment */ }
 const PORT = Number(process.env.PORT) || 3000;
 // Where people reach this server, if that differs from PORT (e.g. behind the root `npm run dev` proxy).
@@ -130,7 +137,7 @@ function useRestaurantData(id) {
 // ---------- restaurant licence (admin app) ----------
 // Suspending, flagging or an unpaid plan closes every staff session and live screen at once.
 const license = createLicense(deviceStore, {
-  url: process.env.SUPABASE_URL, anonKey: process.env.SUPABASE_ANON_KEY, name: process.env.RESTAURANT_NAME || 'Restaurant', adminUrl: process.env.ADMIN_URL,
+  url: process.env.SUPABASE_URL, anonKey: process.env.SUPABASE_ANON_KEY, name: process.env.RESTAURANT_NAME || 'Restaurant', adminUrl: process.env.ADMIN_URL, version: APP_VERSION,
   onRestaurant: (id) => useRestaurantData(id),
   onBlock: (s) => {
     store.dropAllSessions();
@@ -824,6 +831,13 @@ async function route(req, res) {
     } else return send(res, 404, { error: 'Not found' });
     broadcast();
     return send(res, 200, { ok: true });
+  }
+
+  // For the supervisor's nightly update (scripts/supervise.mjs): is any table mid-meal? Only a yes or no,
+  // and only to this computer itself.
+  if (p === '/api/local/busy' && method === 'GET') {
+    if (!isThisComputer(req)) return send(res, 404, { error: 'Not found' });
+    return send(res, 200, { busy: TABLES.some((t) => store.cart(t).length > 0 || store.tableOrders(t).length > 0) });
   }
 
   // ----- staff (admin) API -----

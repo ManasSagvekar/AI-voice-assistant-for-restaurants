@@ -46,6 +46,7 @@ Then open `http://localhost:3000`. If you don't set `STAFF_PIN`, the server make
 | `HOST` | all interfaces | Network interface to listen on. The root `npm run dev` sets `127.0.0.1`, because its proxy on port 3000 is the way in |
 | `SUPABASE_URL`, `SUPABASE_ANON_KEY` | unset | Turns on the restaurant licence (below). Anon key only |
 | `ADMIN_URL` | unset | The Admin app's address ending in `/admin`. Computers then sign in through it, so the public email lookup can be closed |
+| `UPDATE_HOUR`, `LOG_DIR` | `4`, `data/logs` | For `npm run supervise`: the hour (local time) the nightly update starts trying, or `off`; and where the daily server logs go |
 | `ASSISTANT_AI` | on | `off` keeps speech understanding on this computer (built-in matcher only), even when the Admin app has Claude set up |
 | `BACKUP_DIR` | `data/backups` | Where nightly database copies go |
 | `BACKUP_COPY_DIR` | unset | A second place for each copy, such as a USB drive or a synced cloud folder |
@@ -69,6 +70,28 @@ With `SUPABASE_URL` and `SUPABASE_ANON_KEY` set, this server is licensed by the 
 If Supabase can't be reached, the server keeps serving on the last known status until the plan's end date, so an internet outage never stops dinner service; staff see an "offline" notice. A suspension made in the admin app while the restaurant is offline takes effect when it reconnects. `server/license.js` holds this logic and `server/supabase.js` the minimal REST client.
 
 Staff can change the active table count from the dashboard's **Settings** tab (1–99). The value is stored in SQLite and takes precedence over `TABLE_COUNT` on later starts; `TABLE_COUNT` is used as the initial value for a fresh database. Reducing the count disables those table URLs but retains their saved data.
+
+## Setting up a restaurant computer
+
+On a Windows computer, run once from this folder:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\setup-windows.ps1
+```
+
+It installs Node.js, Git and Python with winget if they're missing, installs and builds the app, sets up Whisper (on the NVIDIA GPU if there is one; otherwise on the CPU with the `base` model), writes `.env` (asking for the Supabase URL, anon key and `ADMIN_URL` your provider gives you), switches off sleep on mains power, and makes Windows start the app at sign-in. Run it as administrator to also open ports 3000 and 3443 for tablets on private networks. `-DryRun` shows what it would do without doing it; running it again skips finished steps.
+
+At sign-in, Windows runs `npm run supervise` (Task Scheduler, **Crisp restaurant server**). It starts the server and starts it again if it stops (waiting longer after repeated quick crashes, up to a minute), and writes what the server prints to `data/logs/server-<date>.log`, keeping 14 days. Every night from 04:00 (`UPDATE_HOUR`), at the first moment no table has an open order, it fetches the latest version with git, installs and builds it, runs the tests, and restarts. If any step fails it puts back the version that was running. A copy with hand-edited files isn't updated. `npm run update` does the same update on demand while the server is stopped.
+
+While the computer is connected to a restaurant, it reports to the Admin app every two minutes (needs the `20261227000000_device_heartbeat.sql` migration), so the Admin dashboard shows whether each restaurant's computer is on and which version it runs.
+
+Checklist for the computer:
+
+- **After a power cut**: set Windows to sign in by itself (`netplwiz`, or Microsoft's Autologon tool), and in the computer's BIOS set "Restore on AC power loss" to On. A small UPS covers short cuts and protects the database.
+- **Network**: give the computer a fixed address on the router (a DHCP reservation), because tablets are pointed at it. Keep the tablets and the computer on the same private Wi-Fi; Windows should call that network Private.
+- **Backups**: the nightly copies go to `data/backups`. Set `BACKUP_COPY_DIR` to a OneDrive or Google Drive folder (or a USB drive) so a copy also leaves the building.
+- **Tablets**: open `http://<computer address>:3000/tablet-setup` on each and install the certificate, then open its table's link. Lock the tablet to the app: on Android, screen pinning or a kiosk browser; on iPad, Guided Access. Keep tablets on chargers and switch off their auto-lock while charging.
+- **Printers**: see Receipt printers below. Give printers fixed addresses too.
 
 ## Tablets, ordering and service
 
@@ -186,6 +209,7 @@ Two separate front-end apps share one backend:
 - `shared/engine.js`: menu/pricing/guardrail logic used by both the server and the browser
 - `shared/menuparse.js`: reads an uploaded menu's text into sections and dishes (staff browser, tested in Node)
 - `server/health.js`: the Health tab's cards (licence, and whether Claude or the built-in matcher understands speech)
+- `scripts/supervise.mjs`, `scripts/setup-windows.ps1`: keeping the server running and updated on a restaurant computer, and setting one up
 - `server/brain.js`: asks the Admin app (and through it, Claude) what a guest meant, with the built-in matcher as the fallback
 - `server/printer.js`: kitchen tickets, bills and reports for network receipt printers (ESC/POS)
 - `server/tls.js`: the local certificates behind HTTPS for tablets

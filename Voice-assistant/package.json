@@ -12,7 +12,9 @@
     "start": "node --disable-warning=ExperimentalWarning server/index.js",
     "dev": "npm run build && npm start",
     "test": "node --disable-warning=ExperimentalWarning --test",
-    "whisper": "node scripts/whisper.js"
+    "whisper": "node scripts/whisper.js",
+    "supervise": "node scripts/supervise.mjs",
+    "update": "node scripts/supervise.mjs --update-now"
   },
   "devDependencies": {
     "@ricky0123/vad-web": "0.0.31",

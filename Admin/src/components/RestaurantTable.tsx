@@ -7,6 +7,14 @@ import { Badge, Switch } from './StatusBadge';
 type Filter = 'all' | 'active' | 'suspended' | 'flagged';
 const FILTERS: [Filter, string][] = [['all', 'All'], ['active', 'Active'], ['suspended', 'Suspended'], ['flagged', 'Flagged']];
 const REASONS = { payment: 'Payment unpaid', expired: 'Plan expired', manual: 'Suspended by admin' } as const;
+// Computers report every 2 minutes; 5 minutes of silence counts as off.
+function computerLine(c: { last_seen_at: string; app_version: string } | null) {
+  if (!c) return { online: false, text: 'Computer never reported' };
+  const mins = Math.round((Date.now() - Date.parse(c.last_seen_at)) / 60000);
+  if (mins < 5) return { online: true, text: `Computer on${c.app_version ? ` · v${c.app_version}` : ''}` };
+  const when = mins < 60 ? `${mins} min ago` : mins < 48 * 60 ? `${Math.round(mins / 60)} h ago` : fmtDate(c.last_seen_at);
+  return { online: false, text: `Computer off · last seen ${when}` };
+}
 const fmtDate = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : '—');
 
 export function RestaurantTable({ rows }: { rows: RestaurantRow[] }) {
@@ -105,6 +113,7 @@ function Row({ r, onResult }: { r: RestaurantRow; onResult: (r: ActionResult) =>
       <td data-label="Service">
         <Badge tone={r.status === 'active' ? 'ok' : flagged ? 'danger' : 'warn'}>{r.status === 'active' ? 'Active' : 'Suspended'}</Badge>
         <div className="sub">{flagged ? 'Revoked: possible abuse' : r.suspension_reason ? REASONS[r.suspension_reason] : ''}</div>
+        {(() => { const c = computerLine(r.computer); return <div className={`sub${!c.online && r.status === 'active' && r.computer ? ' text-warn' : ''}`} suppressHydrationWarning>{c.text}</div>; })()}
       </td>
       <td data-label="Rate limit">
         {/* At the limit voice is only slowed down until the window resets; 3x the limit flags for abuse. */}

@@ -19,9 +19,10 @@ import { randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
 import { createSupabase, SupabaseError } from './supabase.js';
 
 const POLL_MS = 10000;
-const OFFLINE_AFTER_MS = 45000; // no answer for this long counts as offline (shown to staff only)
+const OFFLINE_AFTER_MS = 45000;
+const HEARTBEAT_MS = 2 * 60e3; // no answer for this long counts as offline (shown to staff only)
 
-export function createLicense(store, { url, anonKey, name = 'Restaurant', adminUrl = '', onBlock = () => {}, onRestaurant = () => {} }) {
+export function createLicense(store, { url, anonKey, name = 'Restaurant', adminUrl = '', version = '', onBlock = () => {}, onRestaurant = () => {} }) {
   if (!url || !anonKey) {
     const standalone = { state: 'standalone', active: true, linked: true, name, offline: false, usage: 'ok' };
     return { licensed: false, status: () => standalone, start() {}, useVoice: async () => ({ ok: true, status: standalone }), accessToken: async () => null };
@@ -99,11 +100,23 @@ export function createLicense(store, { url, anonKey, name = 'Restaurant', adminU
     lastError = e.message;
   }
 
+  // Tells the Admin dashboard this computer is on, every two minutes. Databases without the heartbeat
+  // migration answer 404; this then tries again only once an hour.
+  const startedAt = new Date().toISOString();
+  let nextBeat = 0;
+  async function heartbeat(tok) {
+    if (Date.now() < nextBeat) return;
+    nextBeat = Date.now() + HEARTBEAT_MS;
+    try { await sb.rpc('device_heartbeat', { p_version: String(version).slice(0, 40), p_started_at: startedAt }, tok); }
+    catch (e) { if (e.status === 404) nextBeat = Date.now() + 3600e3; }
+  }
+
   async function check() {
     try {
-      const a = await sb.rpc('restaurant_access', {}, await token());
+      const tok = await token();
+      const a = await sb.rpc('restaurant_access', {}, tok);
       lastError = '';
-      if (a) setAccess(a); else unlink('the restaurant account no longer exists');
+      if (a) { setAccess(a); heartbeat(tok); } else unlink('the restaurant account no longer exists');
     } catch (e) {
       if (linked()) logError(e);
       notify(); // the plan may have just reached its end date
@@ -220,7 +233,7 @@ export function createLicense(store, { url, anonKey, name = 'Restaurant', adminU
     if (linked() && access && access.restaurant_id) onRestaurant(access.restaurant_id);
     wasActive = status().active;
     if (linked()) check();
-    setInterval(() => linked() && check(), POLL_MS);
+    setInterval(() => linked() && check(), POLL_MS).unref();
   }
 
   // The restaurant's session token, for the Admin app's assistant route; null when not signed in or offline.
