@@ -24,7 +24,7 @@ const OFFLINE_AFTER_MS = 45000; // no answer for this long counts as offline (sh
 export function createLicense(store, { url, anonKey, name = 'Restaurant', adminUrl = '', onBlock = () => {}, onRestaurant = () => {} }) {
   if (!url || !anonKey) {
     const standalone = { state: 'standalone', active: true, linked: true, name, offline: false, usage: 'ok' };
-    return { licensed: false, status: () => standalone, start() {}, useVoice: async () => ({ ok: true, status: standalone }) };
+    return { licensed: false, status: () => standalone, start() {}, useVoice: async () => ({ ok: true, status: standalone }), accessToken: async () => null };
   }
 
   const sb = createSupabase(url, anonKey);
@@ -223,5 +223,8 @@ export function createLicense(store, { url, anonKey, name = 'Restaurant', adminU
     setInterval(() => linked() && check(), POLL_MS);
   }
 
-  return { licensed: true, status, start, link, isOwner, signOut, verifyPin, useVoice };
+  // The restaurant's session token, for the Admin app's assistant route; null when not signed in or offline.
+  const accessToken = async () => { if (!linked() || !status().active) return null; try { return await token(); } catch { return null; } };
+
+  return { licensed: true, status, start, link, isOwner, signOut, verifyPin, useVoice, accessToken };
 }

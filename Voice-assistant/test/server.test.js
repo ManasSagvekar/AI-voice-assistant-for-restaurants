@@ -126,7 +126,7 @@ test('the health report needs a staff sign-in, and reports on the running server
   const staff = device('192.168.1.70');
   await staff('/api/admin/login', 'POST', { pin: PIN });
   const { data } = await staff('/api/admin/health');
-  assert.deepEqual(data.checks.map((c) => c.id), ['licence']);
+  assert.deepEqual(data.checks.map((c) => c.id), ['licence', 'ai']);
   assert.equal(data.checks[0].status, 'ok');
 });
 

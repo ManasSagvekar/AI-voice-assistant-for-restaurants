@@ -6,10 +6,10 @@ const NOW = Date.parse('2026-11-06T12:00:00Z');
 const active = { state: 'active', active: true, linked: true, offline: false, usage: 'ok', until: '2027-06-01T00:00:00Z' };
 const card = (facts) => healthChecks({ now: NOW, licensed: true, licence: active, ...facts }).checks[0];
 
-test('the Health tab reports on the licence and nothing else', () => {
+test('the Health tab reports on the licence and speech understanding', () => {
   const { checks, at } = healthChecks({ now: NOW, licensed: true, licence: active });
   assert.equal(at, NOW);
-  assert.deepEqual(checks.map((c) => c.id), ['licence']);
+  assert.deepEqual(checks.map((c) => c.id), ['licence', 'ai']);
   assert.equal(checks[0].status, 'ok');
   assert.match(checks[0].detail, /Active until 1 Jun 2027/);
 });

@@ -117,32 +117,37 @@ export function createAssistant(store) {
     return send(table, lang, effects);
   }
 
-  function handle(table, rawText, lang = 'en') {
+  // The steps before understanding the words: limits, guardrail, and an answer to a pending question.
+  // Returns { out } when one of them has already answered, otherwise what run() needs.
+  function begin(table, rawText, lang) {
     const u = usage(table);
     const { text, truncated } = sanitizeTranscript(rawText);
-    if (!text) return { status: 400, body: { error: 'Say or type a request first.' } };
+    if (!text) return { out: { status: 400, body: { error: 'Say or type a request first.' } } };
     if (u.used >= RATE_LIMIT) {
       const retryAfter = Math.ceil((u.resetsAt - Date.now()) / 1000);
       store.logSecurity({ table, type: 'ratelimit', kind: 'rate-limit', input: text, detail: `Throttled for ${retryAfter}s (${RATE_LIMIT}/min limit)` });
-      return { status: 429, body: { error: 'rate_limited', retryAfter, usage: u } };
+      return { out: { status: 429, body: { error: 'rate_limited', retryAfter, usage: u } } };
     }
     stamps.get(table).push(Date.now());
 
     const g = guardrail(text.toLowerCase());
     if (g.blocked) {
       store.logSecurity({ table, type: 'guardrail', kind: g.kind, input: text, detail: 'Blocked at input guardrail' });
-      return { status: 200, body: { text: reply(lang, g.kind), tone: 'guard', guard: g.kind, heard: text, truncated, usage: usage(table), effects: {} } };
+      return { out: { status: 200, body: { text: reply(lang, g.kind), tone: 'guard', guard: g.kind, heard: text, truncated, usage: usage(table), effects: {} } } };
     }
 
     const menu = store.menu();
     const effects = {};
     const answered = answerPending(table, text, menu, lang, effects);
-    if (answered) return { status: 200, body: { text: answered, heard: text, truncated, inspected: [], effects, usage: usage(table) } };
+    if (answered) return { out: { status: 200, body: { text: answered, heard: text, truncated, inspected: [], effects, usage: usage(table) } } };
+    return { text, truncated, menu, effects };
+  }
 
+  // Validates the tool calls (from the pattern matcher or from Claude alike) and carries them out.
+  function run(table, lang, { text, truncated, menu, effects }, calls) {
     const inspected = [];
     const out = [];
     const needSize = []; // dishes in this request that still need a size
-    const calls = parseIntent(text, menu);
     const allergyNote = calls.find((c) => c.tool === 'set_instructions' && /^Allergy:/.test(c.args.text));
     for (const call of calls) {
       const v = validateCall(call, menu);
@@ -264,5 +269,22 @@ export function createAssistant(store) {
     return { status: 200, body: { text: out.join(' '), heard: text, truncated, inspected: inspected[0] && inspected[0].tool === 'fallback' ? [] : inspected, effects, usage: usage(table) } };
   }
 
-  return { handle, usage, forget, reset };
+  // Understands the words with the built-in pattern matcher only.
+  function handle(table, rawText, lang = 'en') {
+    const s = begin(table, rawText, lang);
+    return s.out || run(table, lang, s, parseIntent(s.text, s.menu));
+  }
+
+  // Asks Claude (through the Admin app) first, and uses the pattern matcher when Claude has no answer.
+  async function ask(table, rawText, lang = 'en', brain = null) {
+    const s = begin(table, rawText, lang);
+    if (s.out) return s.out;
+    const fromClaude = brain ? await brain.intents({ text: s.text, menu: s.menu, cart: store.cart(table) }) : null;
+    // The menu may have changed while Claude was thinking; validation uses the current one.
+    const r = run(table, lang, { ...s, menu: store.menu() }, fromClaude || parseIntent(s.text, s.menu));
+    r.body.understood = fromClaude ? 'claude' : 'rules';
+    return r;
+  }
+
+  return { handle, ask, usage, forget, reset };
 }

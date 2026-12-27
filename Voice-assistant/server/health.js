@@ -11,6 +11,12 @@ function licence({ licence: l, licensed, now }) {
   return check('licence', 'Licence', 'ok', `Active${l.until ? ` until ${day(l.until)}` : ''}.`);
 }
 
+function understanding({ brain }) {
+  if (!brain || brain === 'off') return check('ai', 'Speech understanding', 'ok', 'Built-in matcher (English phrases). Claude is not switched on for this computer.', 'For loose speech, Hindi and Hinglish: set ADMIN_URL here and ANTHROPIC_API_KEY in the Admin app.');
+  if (brain === 'fallback') return check('ai', 'Speech understanding', 'warn', 'Claude did not answer just now, so the built-in matcher is standing in.', 'Check the internet connection, and that the Admin app has a working ANTHROPIC_API_KEY.');
+  return check('ai', 'Speech understanding', 'ok', 'Claude, with the built-in matcher as a backup.');
+}
+
 export function healthChecks(facts) {
-  return { at: facts.now, checks: [licence(facts)] };
+  return { at: facts.now, checks: [licence(facts), understanding(facts)] };
 }

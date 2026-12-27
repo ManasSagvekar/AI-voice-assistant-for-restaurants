@@ -12,6 +12,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createStore } from './store.js';
 import { createAssistant } from './assistant.js';
+import { createBrain } from './brain.js';
 import { createWhisper } from './whisper.js';
 import { createVoicebox } from './voicebox.js';
 import { createLicense } from './license.js';
@@ -138,6 +139,10 @@ const license = createLicense(deviceStore, {
     console.log(`[license] Service ${s.state}: staff sessions and live screens closed.`);
   },
 });
+// Claude understands guests' speech when the Admin app is set up for it (ADMIN_URL and an Anthropic key
+// there); otherwise, or when it is slow or offline, the built-in pattern matcher does. ASSISTANT_AI=off
+// keeps everything on this computer.
+const brain = createBrain({ adminUrl: process.env.ADMIN_URL, accessToken: () => license.accessToken(), enabled: process.env.ASSISTANT_AI !== 'off' && license.licensed });
 const suspended = (res, s) => send(res, 403, { error: 'service_suspended', state: s.state });
 
 // ---------- staff PIN ----------
@@ -812,7 +817,7 @@ async function route(req, res) {
       if (wait) return send(res, 429, { error: 'voice_busy', retryAfter: wait }, { 'Retry-After': String(wait) });
       // A table already over the assistant's own per-minute limit is refused below without being counted.
       if (assistant.usage(table).used < RATE_LIMIT && !(await countVoice(req, res, 'assistant'))) return;
-      const out = assistant.handle(table, typeof body.text === 'string' ? body.text.slice(0, 1000) : '', lang);
+      const out = await assistant.ask(table, typeof body.text === 'string' ? body.text.slice(0, 1000) : '', lang, brain);
       if (out.body.effects && out.body.effects.orderPlaced) printers.kitchen(orderById(out.body.effects.orderPlaced.id));
       broadcast();
       return send(res, out.status, out.body, out.status === 429 ? { 'Retry-After': String(out.body.retryAfter) } : {});
@@ -853,7 +858,7 @@ async function route(req, res) {
       return { ...boss, note: ` (asked by ${who.name})` };
     };
     if (method === 'GET' && sub === '/me') return send(res, 200, { ok: true, staff: who, can: CAN[who.role] });
-    if (method === 'GET' && sub === '/health') { need('security'); return send(res, 200, healthChecks({ now: Date.now(), licence: license.status(), licensed: license.licensed })); }
+    if (method === 'GET' && sub === '/health') { need('security'); return send(res, 200, healthChecks({ now: Date.now(), licence: license.status(), licensed: license.licensed, brain: brain.status() })); }
     if (method === 'GET' && sub === '/events') return openStream(req, res, { role: 'admin' });
     if (method === 'POST' && sub === '/logout') {
       store.logActivity(who, 'sign_out');

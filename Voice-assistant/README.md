@@ -46,6 +46,7 @@ Then open `http://localhost:3000`. If you don't set `STAFF_PIN`, the server make
 | `HOST` | all interfaces | Network interface to listen on. The root `npm run dev` sets `127.0.0.1`, because its proxy on port 3000 is the way in |
 | `SUPABASE_URL`, `SUPABASE_ANON_KEY` | unset | Turns on the restaurant licence (below). Anon key only |
 | `ADMIN_URL` | unset | The Admin app's address ending in `/admin`. Computers then sign in through it, so the public email lookup can be closed |
+| `ASSISTANT_AI` | on | `off` keeps speech understanding on this computer (built-in matcher only), even when the Admin app has Claude set up |
 | `BACKUP_DIR` | `data/backups` | Where nightly database copies go |
 | `BACKUP_COPY_DIR` | unset | A second place for each copy, such as a USB drive or a synced cloud folder |
 | `BACKUP_KEEP`, `BACKUP_HOUR` | `14`, `3` | How many copies to keep, and the hour (local time) of the nightly backup |
@@ -113,6 +114,14 @@ Tables start **Available** and become **Occupied** when the first order is sent 
 
 It deploys to any host that runs Node, such as a VPS, Render, Railway or Fly.io. Put it behind HTTPS; the session cookie is marked `Secure` automatically when the proxy sends `X-Forwarded-Proto: https`.
 
+## Understanding what guests say (Claude)
+
+With `ADMIN_URL` set and `ANTHROPIC_API_KEY` set in the Admin app, Claude works out what a guest meant: loose phrasing, mishearings, Hindi, Marathi and Hinglish ("do paneer tikka extra teekha aur ek mango mocktail"). Claude only picks the actions, from the same list the built-in matcher uses (add a dish, remove one, describe it, check an allergen, filter the menu, send the order, call a server, ask for the bill, leave a note for the kitchen). Every action still goes through this computer's validator, so a dish that isn't on the menu, a size or extra the dish doesn't have, or a price is dropped. Prices, the read-back before an order is sent, allergy answers (only from allergen lists the kitchen has confirmed) and the spoken replies all stay here.
+
+Each request goes to the Admin app's `/admin/api/assistant`, signed with this restaurant's own session, and the Admin app calls Claude. The Anthropic key never leaves the Admin app, and only a restaurant that is in service gets an answer. What is sent: the words heard, the dish names and ids, sizes and extras, and what's in the order so far. No prices, no table or staff names, and no audio. Answers to the assistant's own yes/no questions ("Shall I send it?") are handled here without asking Claude.
+
+If Claude doesn't answer within 9 seconds, or the Admin app isn't set up, the built-in matcher handles the request and Claude is left alone for a minute (10 minutes when the Admin app has no key), so guests never wait on a slow connection. The **Health** tab shows which one is in use. `server/brain.js` does this side; the prompt and tool list are in `Admin/src/lib/assistantBrain.ts`.
+
 ## Limits and protections
 
 Each table may place 6 orders, make 10 staff calls and send 180 changes a minute. A device may hold 8 live connections, and connections that send data very slowly are dropped. The data folder is limited to the account running the server and to administrators. See [`../SECURITY.md`](../SECURITY.md) for what was tested.
@@ -176,7 +185,8 @@ Two separate front-end apps share one backend:
 - `client/ui.jsx`, `client/tailwind.css`: components and styles shared by both front ends
 - `shared/engine.js`: menu/pricing/guardrail logic used by both the server and the browser
 - `shared/menuparse.js`: reads an uploaded menu's text into sections and dishes (staff browser, tested in Node)
-- `server/health.js`: turns the licence status into the Health tab's card
+- `server/health.js`: the Health tab's cards (licence, and whether Claude or the built-in matcher understands speech)
+- `server/brain.js`: asks the Admin app (and through it, Claude) what a guest meant, with the built-in matcher as the fallback
 - `server/printer.js`: kitchen tickets, bills and reports for network receipt printers (ESC/POS)
 - `server/tls.js`: the local certificates behind HTTPS for tablets
 - `server/voicebox.js`: the assistant's voice from Voicebox, which is started, checked and stopped with the server
