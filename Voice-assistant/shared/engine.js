@@ -36,7 +36,7 @@ const allergensIn = (t) => ALLERGEN_KEYS.filter((k) => ALLERGENS[k].re.test(t));
 // for the restaurant in use; tablets and staff screens from each live snapshot.
 export const CURRENCIES = { USD: '$', AED: 'AED ', INR: '₹', EUR: '€', GBP: '£', SAR: 'SAR ', QAR: 'QAR ', KWD: 'KWD ', OMR: 'OMR ', BHD: 'BHD ', SGD: 'S$', MYR: 'RM ', PKR: 'Rs ' };
 // Rates are percentages. taxIncluded: menu prices already contain the tax (VAT-inclusive menus).
-export const DEFAULT_BILLING = { taxRate: 0, taxLabel: 'Tax', taxIncluded: false, serviceRate: 0, address: '', taxId: '', footer: '' };
+export const DEFAULT_BILLING = { taxRate: 0, taxLabel: 'Tax', taxIncluded: false, serviceRate: 0, address: '', taxId: '', footer: '', taxSplit: false, sac: '', invoicePrefix: '' };
 // modifiers: the owner's own settings ({ key: { on, price } }), or null until they save any.
 const menuMeta = { currency: 'USD', sections: [], billing: DEFAULT_BILLING, modifiers: null };
 export function setMenuMeta({ currency, sections, billing, modifiers } = {}) {

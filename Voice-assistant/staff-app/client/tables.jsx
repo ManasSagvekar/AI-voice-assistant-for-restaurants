@@ -1,18 +1,17 @@
-// The Tables tab: each table's state, settling and printing bills, and the restaurant's tax, extras and tablet settings.
+// The Tables tab: each table's state, discounts, settling and printing bills. The settings cards
+// here (tax and bill, extras, tablets, table count) are shown in the Settings tab.
 import { fmt, describeSplit, currency } from '../../shared/engine.js';
-import { useState, useEffect, tableName, mmss, ago, modsText, Icon, Switch } from '../../client/ui.jsx';
+import { useState, useEffect, useContext, tableName, mmss, ago, modsText, Icon, Switch } from '../../client/ui.jsx';
 import { tableTimes } from './common.jsx';
+import { DiscountDialog, MeContext } from './money.jsx';
 
 export function TablesView({ state, now, dispatch, toast, printBill, onSettle }) {
+  const [discounting, setDiscounting] = useState(null);
+  const me = useContext(MeContext);
   return (
     <div className="flex flex-col gap-4">
+      {discounting && <DiscountDialog table={discounting} owes={(state.unpaid || {})[discounting] || 0} current={(state.discounts || {})[discounting]} dispatch={dispatch} toast={toast} onClose={() => setDiscounting(null)} />}
       <PaymentsToday payments={state.payments || []} cancelled={state.cancelled || []} />
-      <div className="grid lg:grid-cols-2 gap-4 items-start">
-        <TableCountControl count={state.tables.length} dispatch={dispatch} toast={toast} />
-        <TabletSettings settings={state.settings} dispatch={dispatch} toast={toast} />
-        <div className="lg:col-span-2"><BillingCard meta={state.meta} dispatch={dispatch} toast={toast} /></div>
-        <div className="lg:col-span-2"><ModifiersCard meta={state.meta} dispatch={dispatch} toast={toast} /></div>
-      </div>
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
         {state.tables.map((t) => {
         const occupied = state.occupancy?.[t] === true;
@@ -54,7 +53,13 @@ export function TablesView({ state, now, dispatch, toast, printBill, onSettle })
               <a href={`/table/${t.slice(1)}`} target="_blank" rel="noopener" className="text-gold-dark hover:underline">Open this table's screen</a>
               <button className="text-gold-dark hover:underline flex items-center gap-1" onClick={() => printBill(t)}><Icon name="printer" className="w-3.5 h-3.5" />Bill</button>
             </div>
-            {owes > 0 && <button className="btn-outline justify-center py-1.5 mt-1 text-[13px]" onClick={() => onSettle(t)}>Settle {fmt(owes)}</button>}
+            {(state.discounts || {})[t] && <p className="text-[12px] text-veg">Discount {state.discounts[t].kind === 'percent' ? `${state.discounts[t].value}%` : fmt(state.discounts[t].value)} · {state.discounts[t].reason}</p>}
+            {owes > 0 && (
+              <div className="flex gap-1.5 mt-1">
+                <button className="btn-outline justify-center py-1.5 text-[13px] flex-1" onClick={() => onSettle(t)}>Settle {fmt(owes)}</button>
+                <button className="btn-outline py-1.5 px-2.5 text-[13px]" onClick={() => setDiscounting(t)} title={me.can('discount') ? 'Discount' : 'Discount (needs a manager’s PIN)'}>%</button>
+              </div>
+            )}
           </article>
         );
         })}
@@ -90,6 +95,12 @@ export function BillingCard({ meta, dispatch, toast }) {
         <label className="block"><span className="text-[12px] text-muted block mb-1">Tax number (TRN, GSTIN…)</span><input value={form.taxId} maxLength={40} onChange={(e) => up({ taxId: e.target.value })} className={field} /></label>
       </div>
       <label className="block"><span className="text-[12px] text-muted block mb-1">Line at the bottom of the bill</span><input value={form.footer} maxLength={120} onChange={(e) => up({ footer: e.target.value })} placeholder="Thank you for dining with us" className={field} /></label>
+      <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 items-end">
+        <label className="block"><span className="text-[12px] text-muted block mb-1">Invoice number prefix</span><input value={form.invoicePrefix || ''} maxLength={6} onChange={(e) => up({ invoicePrefix: e.target.value.toUpperCase().replace(/[^A-Z0-9-]/g, '') })} placeholder="e.g. SR" className={field} /></label>
+        <label className="block"><span className="text-[12px] text-muted block mb-1">SAC code (GST)</span><input value={form.sac || ''} maxLength={10} inputMode="numeric" onChange={(e) => up({ sac: e.target.value.replace(/\D/g, '') })} placeholder="996331" className={field} /></label>
+        <label className="flex items-center gap-2 text-sm cursor-pointer pb-1.5"><input type="checkbox" className="w-4 h-4 accent-[#2E7D4F]" checked={!!form.taxSplit} onChange={() => up({ taxSplit: !form.taxSplit })} />Show as CGST + SGST</label>
+      </div>
+      <p className="text-[12px] text-muted">In India, most restaurants charge 5% GST (CGST 2.5% + SGST 2.5%), SAC code 996331. Invoices are numbered in order through each financial year, April to March, like {form.invoicePrefix || ''}2026-27/0001. Check your rate with your accountant.</p>
       <button className="btn-gold self-start py-2">Save</button>
     </form>
   );
@@ -98,13 +109,15 @@ export function BillingCard({ meta, dispatch, toast }) {
 // How a table paid: method and tip. It settles every unpaid order on the table (or, from a bill
 // request, the orders the guest asked to pay for), closes its bill requests and frees the table.
 export const PAY_METHODS = [['cash', 'Cash'], ['card', 'Card'], ['upi', 'UPI'], ['other', 'Other']];
-export function SettleDialog({ table, requestId, amount, dispatch, toast, onClose }) {
+export function SettleDialog({ table, requestId, amount, discount, printers, dispatch, toast, onClose }) {
   const [method, setMethod] = useState(null);
   const [tip, setTip] = useState('');
   const [busy, setBusy] = useState(false);
+  const hasPrinter = !!(printers && (printers.kitchen || printers.bill));
+  const [receipt, setReceipt] = useState(hasPrinter && !!(printers && printers.autoReceipt));
   const confirm = async () => {
     setBusy(true);
-    const payment = { method, tip: Number(tip) || 0 };
+    const payment = { method, tip: Number(tip) || 0, ...(hasPrinter ? { printReceipt: receipt } : {}) };
     const ok = requestId
       ? await dispatch({ type: 'REQUEST_STATUS', id: requestId, status: 'done', payment })
       : await dispatch({ type: 'SETTLE', table, payment });
@@ -117,6 +130,7 @@ export function SettleDialog({ table, requestId, amount, dispatch, toast, onClos
         <div>
           <p className="label">Settle {tableName(table)}</p>
           <p className="font-serif text-3xl tabular-nums mt-1">{fmt(amount)}</p>
+          {discount && <p className="text-[12px] text-veg mt-0.5">After a {discount.kind === 'percent' ? `${discount.value}%` : fmt(discount.value)} discount ({discount.reason})</p>}
         </div>
         <div>
           <p className="text-[12px] text-muted mb-1.5">Paid by</p>
@@ -127,6 +141,7 @@ export function SettleDialog({ table, requestId, amount, dispatch, toast, onClos
         <label className="block"><span className="text-[12px] text-muted block mb-1">Tip (optional)</span>
           <input value={tip} inputMode="decimal" onChange={(e) => setTip(e.target.value.replace(/[^0-9.]/g, ''))} placeholder="0" className="w-full bg-sand rounded-lg px-2 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-gold/50" />
         </label>
+        {hasPrinter && <label className="flex items-center gap-2 text-sm cursor-pointer"><input type="checkbox" className="w-4 h-4 accent-[#2E7D4F]" checked={receipt} onChange={() => setReceipt(!receipt)} />Print a receipt</label>}
         <div className="flex gap-2">
           <button className="btn-gold flex-1 justify-center disabled:opacity-40" disabled={!method || busy} onClick={confirm}>Mark paid</button>
           <button className="btn-outline" onClick={onClose}>Cancel</button>
@@ -187,7 +202,7 @@ export function ModifiersCard({ meta, dispatch, toast }) {
 }
 
 // The printable bill, sized like a kitchen ticket for an 80 mm receipt printer.
-export function BillDialog({ bill, onClose }) {
+export function BillDialog({ bill, onClose, onPrinter }) {
   const row = (label, value, strong) => <div className={'flex justify-between gap-3 ' + (strong ? 'font-bold text-[16px] border-t border-dashed border-current pt-1.5 mt-1.5' : '')}><span className="min-w-0">{label}</span><span className="tabular-nums shrink-0 whitespace-nowrap">{value}</span></div>;
   const b = bill.billing;
   const rate = (n) => (b ? ` ${n}%` : '');
@@ -198,11 +213,13 @@ export function BillDialog({ bill, onClose }) {
         <article className="print-ticket bg-white text-[#111] w-[72mm] p-3 text-[13px] leading-snug shadow-2xl">
           <p className="text-center font-bold text-[17px]">{bill.restaurant}</p>
           {bill.address && <p className="text-center text-[12px]">{bill.address}</p>}
-          {bill.taxId && <p className="text-center text-[12px]">Tax no. {bill.taxId}</p>}
+          {bill.taxId && <p className="text-center text-[12px]">{taxLabel === 'GST' ? 'GSTIN' : 'Tax no.'} {bill.taxId}</p>}
+          <p className="text-center font-bold text-[12px] mt-1">{bill.taxId ? 'TAX INVOICE' : 'BILL'}{bill.reprint ? ' (COPY)' : ''}</p>
           <div className="border-t border-dashed border-current mt-2 pt-2 flex justify-between gap-2 text-[12px]">
-            <span>Bill {bill.number}{bill.reprint ? ' (copy)' : ''} · {tableName(bill.table)}</span>
+            <span>Invoice {bill.invoice || bill.number} · {tableName(bill.table)}</span>
             <span className="tabular-nums">{new Date(bill.at).toLocaleString(undefined, { dateStyle: 'short', timeStyle: 'short' })}</span>
           </div>
+          {bill.sac && <p className="text-[11px]">SAC {bill.sac}</p>}
           <ul className="border-t border-dashed border-current mt-2 pt-2 flex flex-col gap-1">
             {bill.lines.map((l, i) => (
               <li key={i}>
@@ -213,15 +230,20 @@ export function BillDialog({ bill, onClose }) {
           </ul>
           <div className="border-t border-dashed border-current mt-2 pt-2">
             {row('Subtotal', fmt(bill.subtotal))}
+            {bill.discount > 0 && row(`Discount${bill.discountNote ? ` (${bill.discountNote})` : ''}`, `−${fmt(bill.discount)}`)}
             {bill.service > 0 && row(`Service charge${rate(b && b.serviceRate)}`, fmt(bill.service))}
-            {bill.tax > 0 && row(b && b.taxIncluded ? `Includes ${taxLabel}${rate(b.taxRate)}` : `${taxLabel}${rate(b && b.taxRate)}`, fmt(bill.tax))}
+            {bill.tax > 0 && (bill.taxSplit
+              ? <>{row(`${b && b.taxIncluded ? 'Incl. ' : ''}CGST${b ? ` ${b.taxRate / 2}%` : ''}`, fmt(Math.round(bill.tax * 50) / 100))}{row(`${b && b.taxIncluded ? 'Incl. ' : ''}SGST${b ? ` ${b.taxRate / 2}%` : ''}`, fmt(Math.round((bill.tax - Math.round(bill.tax * 50) / 100) * 100) / 100))}</>
+              : row(b && b.taxIncluded ? `Includes ${taxLabel}${rate(b.taxRate)}` : `${taxLabel}${rate(b && b.taxRate)}`, fmt(bill.tax)))}
             {row('Total', fmt(bill.total), true)}
+            {bill.paid && row(`Paid by ${bill.paid.method.toUpperCase()}`, fmt(bill.total + (bill.paid.tip || 0)))}
             {bill.split > 1 && row(`Split ${bill.split} ways`, describeSplit(bill.total, bill.split, { each: true }))}
           </div>
           {bill.footer && <p className="text-center text-[12px] mt-3">{bill.footer}</p>}
         </article>
         <div className="flex gap-2 no-print">
-          <button className="btn-gold" onClick={() => window.print()}><Icon name="printer" className="w-4 h-4" />Print</button>
+          <button className="btn-gold" onClick={() => window.print()}><Icon name="printer" className="w-4 h-4" />Print here</button>
+          {onPrinter && <button className="btn-outline" onClick={() => onPrinter(bill)}>Receipt printer</button>}
           <button className="btn-outline" onClick={onClose}>Close</button>
         </div>
       </div>

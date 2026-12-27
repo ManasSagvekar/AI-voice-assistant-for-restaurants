@@ -3,8 +3,10 @@ import { fmt, RATE_LIMIT, MAX_TURN_MS, ALLERGENS } from '../../shared/engine.js'
 import { useState, useEffect, useRef, tableName, mmss, ago, modsText, Icon, chime, LiveBadge, Loading, useContext, RestaurantContext } from '../../client/ui.jsx';
 import { readPref, savePref, SoundToggle, ServiceNotice, tableTimes, LogoutMenu } from './common.jsx';
 import { SettleDialog } from './tables.jsx';
+import { DiscountDialog } from './money.jsx';
 
-export function OrderQueue({ orders, dispatch, now, undoMs = 60000 }) {
+// onVoid(order) takes a dish off; onTicket(order) prints its kitchen ticket again.
+export function OrderQueue({ orders, dispatch, now, undoMs = 60000, onVoid, onTicket }) {
   const cols = [['received', 'Received', 'Send to kitchen'], ['kitchen', 'Kitchen', 'Mark served'], ['served', 'Served', null]];
   return (
     <div className="grid md:grid-cols-3 gap-4 items-start">
@@ -31,7 +33,11 @@ export function OrderQueue({ orders, dispatch, now, undoMs = 60000 }) {
                   {status === 'received' && now - o.createdAt < undoMs && <p className="mt-2 text-[11.5px] text-muted">The guest can still take this back for {mmss(undoMs - (now - o.createdAt))}</p>}
                   {status === 'served' && <div className="mt-3 text-[12px] tabular-nums"><span className="text-muted">Served {ago(now - o.servedAt)}</span></div>}
                   <div className="mt-3 flex items-center justify-between gap-2">
-                    <span className="font-serif tabular-nums">{fmt(o.total)}</span>
+                    <span className="flex items-center gap-3">
+                      <span className="font-serif tabular-nums">{fmt(o.total)}</span>
+                      {onTicket && <button className="text-[12px] text-muted hover:text-ink" onClick={() => onTicket(o)} title="Print the kitchen ticket again"><Icon name="printer" className="w-3.5 h-3.5 inline" /> Ticket</button>}
+                      {onVoid && !o.paid && <button className="text-[12px] text-muted hover:text-[#B5462E]" onClick={() => onVoid(o)}>Void</button>}
+                    </span>
                     {action && <button onClick={() => dispatch({ type: 'ADVANCE_ORDER', id: o.id, from: status })} className={status === 'received' ? 'btn-gold py-1.5 px-3 text-[13px]' : 'btn-outline py-1.5 px-3 text-[13px]'}>{action}</button>}
                   </div>
                 </article>
@@ -159,7 +165,7 @@ export function SecurityLog({ entries, now }) {
 // Large tickets, oldest first, with a timer against each dish's prep time, a bump button, sound for
 // new orders and optional printing. A ticket prints automatically only once the guest's undo
 // window has passed.
-export function KitchenScreen({ state, dispatch, now, online, sound, setSound }) {
+export function KitchenScreen({ state, dispatch, now, online, sound, setSound, onLogout = null }) {
   const { restaurant } = useContext(RestaurantContext);
   const [autoPrint, setAutoPrint] = useState(() => readPref('flv.autoPrint', false));
   const [printing, setPrinting] = useState(null);
@@ -183,9 +189,11 @@ export function KitchenScreen({ state, dispatch, now, online, sound, setSound })
       <header className="sticky top-0 z-10 bg-ink py-3 flex flex-wrap items-center gap-x-5 gap-y-2 border-b border-white/10">
         <h1 className="font-serif text-2xl mr-auto">{restaurant} · Kitchen</h1>
         <span className="text-sm text-cream/70 tabular-nums">{tickets.length} open ticket{tickets.length === 1 ? '' : 's'}</span>
-        <label className="flex items-center gap-2 text-sm cursor-pointer"><input type="checkbox" checked={autoPrint} onChange={() => setAutoPrint((v) => !v)} className="w-4 h-4" />Print new tickets</label>
+        {/* With a kitchen printer set up, tickets print there by themselves; this browser print is the backup. */}
+        <label className="flex items-center gap-2 text-sm cursor-pointer"><input type="checkbox" checked={autoPrint} onChange={() => setAutoPrint((v) => !v)} className="w-4 h-4" />{state.printerSettings && state.printerSettings.kitchen ? 'Also print from this screen' : 'Print new tickets'}</label>
         <button onClick={() => { setSound((s) => !s); if (!sound) chime('order'); }} className="flex items-center gap-1.5 text-sm text-cream/80 hover:text-cream" aria-pressed={sound}><Icon name={sound ? 'volume' : 'mute'} className="w-4 h-4" />{sound ? 'Sound on' : 'Sound off'}</button>
         <span className={'flex items-center gap-1.5 text-xs ' + (online ? 'text-[#9FD8B4]' : 'text-[#F3C27A]')}><span className={'w-2 h-2 rounded-full ' + (online ? 'bg-[#5FBF85]' : 'bg-[#E8A84C] animate-pulse')} />{online ? 'Live' : 'Reconnecting'}</span>
+        {onLogout && <button onClick={onLogout} className="flex items-center gap-1.5 text-sm text-cream/80 hover:text-cream"><Icon name="logout" className="w-4 h-4" />Log out</button>}
       </header>
       {!tickets.length && <p className="text-center text-cream/60 text-xl mt-24">No open tickets. New orders appear here with a sound.</p>}
       <div className="mt-5 grid gap-4 [grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr))] items-start">
@@ -222,18 +230,20 @@ export function KitchenScreen({ state, dispatch, now, online, sound, setSound })
 // ---------------- Floor view (/floor), for waiters' phones ----------------
 // Open requests, longest wait first, and the tables each waiter has chosen to look after. The choice
 // is kept on the phone itself; with none chosen, every table shows.
-export function FloorView({ state, dispatch, now, online, sound, setSound, onLogout, service }) {
+export function FloorView({ state, dispatch, now, online, sound, setSound, onLogout, service, toast = () => {} }) {
   const { restaurant } = useContext(RestaurantContext);
   const [mine, setMine] = useState(() => readPref('flv.myTables', []));
   const [picking, setPicking] = useState(false);
   const [settling, setSettling] = useState(null);
+  const [discounting, setDiscounting] = useState(null);
   useEffect(() => savePref('flv.myTables', mine), [mine]);
   const watch = (t) => !mine.length || mine.includes(t);
   const open = state.requests.filter((r) => r.status !== 'done' && watch(r.table)).sort((a, b) => a.at - b.at);
   const seated = state.tables.filter((t) => watch(t) && state.occupancy?.[t]);
   return (
     <main className="gutter pb-12 max-w-xl mx-auto">
-      {settling && <SettleDialog {...settling} amount={(state.unpaid || {})[settling.table] || 0} dispatch={dispatch} toast={(m) => m} onClose={() => setSettling(null)} />}
+      {settling && <SettleDialog {...settling} amount={(state.unpaid || {})[settling.table] || 0} discount={(state.discounts || {})[settling.table]} printers={state.printerSettings} dispatch={dispatch} toast={toast} onClose={() => setSettling(null)} />}
+      {discounting && <DiscountDialog table={discounting} owes={(state.unpaid || {})[discounting] || 0} current={(state.discounts || {})[discounting]} dispatch={dispatch} toast={toast} onClose={() => setDiscounting(null)} />}
       <header className="sticky z-10 pt-3 pb-2 glass-bg" style={{ top: 'env(safe-area-inset-top, 0px)' }}>
         <div className="glass-nav rounded-2xl px-4 py-2.5 flex items-center gap-3">
           <div className="mr-auto min-w-0"><p className="font-serif text-lg truncate">{restaurant}</p><p className="text-[10px] tracking-[0.24em] text-gold-dark">FLOOR</p></div>
@@ -279,10 +289,19 @@ export function FloorView({ state, dispatch, now, online, sound, setSound, onLog
         {seated.map((t) => {
           const { seatedFor } = tableTimes(state, t, now);
           const cooking = state.orders.filter((o) => o.table === t && !o.paid && o.status !== 'served').length;
+          const owes = (state.unpaid || {})[t] || 0;
           return (
-            <li key={t} className="py-3 flex items-center justify-between gap-3">
-              <span className="font-medium">{tableName(t)}</span>
-              <span className="text-[13px] text-muted text-right">{seatedFor !== null ? `Seated ${Math.floor(seatedFor / 60000)} min` : 'Just seated'}{cooking ? ` · ${cooking} order${cooking === 1 ? '' : 's'} cooking` : ''}</span>
+            <li key={t} className="py-3 flex flex-col gap-2">
+              <div className="flex items-center justify-between gap-3">
+                <span className="font-medium">{tableName(t)}</span>
+                <span className="text-[13px] text-muted text-right">{seatedFor !== null ? `Seated ${Math.floor(seatedFor / 60000)} min` : 'Just seated'}{cooking ? ` · ${cooking} order${cooking === 1 ? '' : 's'} cooking` : ''}</span>
+              </div>
+              {owes > 0 && (
+                <div className="flex gap-2">
+                  <button className="btn-outline flex-1 justify-center py-2" onClick={() => setSettling({ table: t })}>Settle {fmt(owes)}</button>
+                  <button className="btn-outline py-2 px-3" onClick={() => setDiscounting(t)} aria-label={`Discount for ${tableName(t)}`}>%</button>
+                </div>
+              )}
             </li>
           );
         })}

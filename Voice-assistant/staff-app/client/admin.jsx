@@ -4,6 +4,10 @@
 import { useState, useEffect, useCallback, Icon, Toasts, api, useLive, useToasts, Brand, LiveBadge, Loading, useContext, RestaurantContext, useRestaurant, ServicePaused, serviceChanged } from '../../client/ui.jsx';
 import { VIEW, useAlerts, SoundToggle, ServiceNotice, LeaveRestaurant, LogoutMenu } from './common.jsx';
 import { TablesView, SettleDialog, BillDialog } from './tables.jsx';
+import { MeContext, ROLE_LABEL, ApprovalDialog, VoidDialog, TicketDialog, FailedPrints } from './money.jsx';
+import { StaffView } from './staff.jsx';
+import { ReportView } from './reports.jsx';
+import { SettingsView } from './settings.jsx';
 import { MenuControl } from './menu.jsx';
 import { Ingestor } from './ingest.jsx';
 import { OrderQueue, Requests, HealthView, SecurityLog, KitchenScreen, FloorView } from './service.jsx';
@@ -11,8 +15,10 @@ import { OrderQueue, Requests, HealthView, SecurityLog, KitchenScreen, FloorView
 function AdminApp() {
   const cfg = useRestaurant();
   const [auth, setAuth] = useState('checking'); // checking | out | in
+  const [me, setMe] = useState(null); // { staff: { id, name, role }, can: [...] }
   const [toasts, toast] = useToasts();
-  useEffect(() => { api('/api/admin/me').then(() => setAuth('in'), () => setAuth('out')); }, []);
+  const signedIn = useCallback((d) => { setMe(d); setAuth('in'); }, []);
+  useEffect(() => { api('/api/admin/me').then(signedIn, () => setAuth('out')); }, [signedIn]);
   // A suspension closes every staff session on the server, so sign in again once service resumes.
   const active = cfg ? cfg.service.active : true;
   useEffect(() => { if (!active) setAuth('out'); }, [active]);
@@ -23,8 +29,8 @@ function AdminApp() {
         {!cfg ? <Loading label="Checking your staff session…" />
           : cfg.service.state === 'unlinked' ? <Connect />
           : !cfg.service.active ? <ServicePaused state={cfg.service.state} staff><LeaveRestaurant restaurant={cfg.restaurant} /></ServicePaused>
-          : auth === 'in' ? <Dashboard toast={toast} onLogout={logout} onExpired={() => setAuth('out')} service={cfg.service} />
-          : auth === 'out' ? <Login onIn={() => setAuth('in')} licensed={cfg.service.state !== 'standalone'} /> : <Loading label="Checking your staff session…" />}
+          : auth === 'in' && me ? <MeContext.Provider value={{ staff: me.staff, can: (p) => me.can.includes(p) }}><Dashboard toast={toast} onLogout={logout} onExpired={() => setAuth('out')} service={cfg.service} /></MeContext.Provider>
+          : auth === 'out' ? <Login onIn={signedIn} licensed={cfg.service.state !== 'standalone'} /> : <Loading label="Checking your staff session…" />}
         <Toasts toasts={toasts} />
       </div>
     </RestaurantContext.Provider>
@@ -67,7 +73,7 @@ function Login({ onIn, licensed }) {
   const submit = async (e) => {
     e.preventDefault();
     setBusy(true); setErr('');
-    try { await api('/api/admin/login', 'POST', { pin }); onIn(); } catch (x) { setErr(x.message); setPin(''); }
+    try { onIn(await api('/api/admin/login', 'POST', { pin })); } catch (x) { setErr(x.message); setPin(''); }
     setBusy(false);
   };
   const { restaurant } = useContext(RestaurantContext);
@@ -76,8 +82,8 @@ function Login({ onIn, licensed }) {
       <form onSubmit={submit} className="w-full max-w-sm glass rounded-3xl p-8">
         <Brand sub="RESTAURANT STAFF" />
         <h1 className="font-serif text-3xl mt-8">Staff sign in</h1>
-        <p className="text-sm text-muted mt-1">Enter the {licensed ? '6-digit ' : ''}staff PIN to open the operations dashboard.</p>
-        <label htmlFor="staff-pin" className="label block mt-6 mb-2">Staff PIN</label>
+        <p className="text-sm text-muted mt-1">Enter your {licensed ? '6-digit ' : ''}PIN. The owner can give everyone their own in the Staff tab.</p>
+        <label htmlFor="staff-pin" className="label block mt-6 mb-2">Your PIN</label>
         <input id="staff-pin" type="password" inputMode="numeric" autoComplete="current-password" autoFocus value={pin} onChange={(e) => setPin(licensed ? e.target.value.replace(/\D/g, '').slice(0, 6) : e.target.value.slice(0, 32))}
           className="w-full bg-sand rounded-xl px-4 py-3 text-lg tracking-[0.4em] focus:outline-none focus:ring-2 focus:ring-gold/50" />
         {err && <p className="text-sm text-[#B5462E] mt-2" role="alert">{err}</p>}
@@ -89,43 +95,69 @@ function Login({ onIn, licensed }) {
   );
 }
 
+// Each action is one request. A 403 that asks for a manager's PIN opens the approval box, and the
+// same request is sent again with the PIN typed there.
+const ROUTES = {
+  TOGGLE_86: (a) => [`/api/admin/menu/${a.id}`, 'PATCH', { available: !a.available }],
+  UPDATE_ITEM: (a) => [`/api/admin/menu/${a.id}`, 'PATCH', a.patch],
+  PUBLISH_ITEMS: (a) => ['/api/admin/menu', 'POST', a.body],
+  DISH_PHOTO: (a) => [`/api/admin/menu/${a.id}/photo`, 'POST', { action: a.action }],
+  // `from` is the status this screen showed, so a double tap can't move an order on twice.
+  ADVANCE_ORDER: (a) => [`/api/admin/orders/${a.id}/advance`, 'POST', { from: a.from }],
+  REQUEST_STATUS: (a) => [`/api/admin/requests/${a.id}`, 'POST', { status: a.status, ...a.payment }],
+  SETTLE: (a) => [`/api/admin/tables/${a.table}/settle`, 'POST', a.payment],
+  SET_MODIFIERS: (a) => ['/api/admin/settings/modifiers', 'PATCH', { modifiers: a.modifiers }],
+  SET_TABLE_OCCUPIED: (a) => [`/api/admin/tables/${a.table}/occupancy`, 'PATCH', { occupied: a.occupied }],
+  SET_TABLE_COUNT: (a) => ['/api/admin/settings/table-count', 'PATCH', { count: a.count }],
+  TABLET_SETTINGS: (a) => ['/api/admin/settings/tablets', 'PATCH', a.patch],
+  RELEASE_TABLE: (a) => [`/api/admin/tables/${a.table}/release`, 'POST', {}],
+  CREATE_BILL: (a) => [`/api/admin/tables/${a.table}/bill`, 'POST', { print: !!a.print }],
+  REPRINT_BILL: (a) => [`/api/admin/bills/${encodeURIComponent(a.invoice)}`, 'GET'],
+  PRINT_BILL: (a) => [`/api/admin/bills/${encodeURIComponent(a.invoice)}/print`, 'POST', {}],
+  SET_BILLING: (a) => ['/api/admin/settings/billing', 'PATCH', a.body],
+  SET_PRINTERS: (a) => ['/api/admin/settings/printers', 'PATCH', a.body],
+  TEST_PRINTER: (a) => ['/api/admin/printers/test', 'POST', { which: a.which }],
+  DISMISS_PRINT: (a) => [`/api/admin/printers/failed/${a.id}/dismiss`, 'POST', {}],
+  PRINT_TICKET: (a) => [`/api/admin/orders/${a.id}/ticket`, 'POST', {}],
+  DISCOUNT: (a) => [`/api/admin/tables/${a.table}/discount`, 'POST', a.body],
+  VOID: (a) => [`/api/admin/orders/${a.id}/void`, 'POST', a.body],
+  REFUND: (a) => [`/api/admin/payments/${a.id}/refund`, 'POST', a.body],
+  CLOSE_DAY: (a) => ['/api/admin/report/close', 'POST', a.body],
+  PRINT_REPORT: (a) => ['/api/admin/report/print', 'POST', a.body],
+  HEALTH: () => ['/api/admin/health', 'GET'],
+};
+
 function Dashboard({ toast, onLogout, onExpired, service }) {
   const { snap, online, now } = useLive('/api/admin/events');
-  const [sound, setSound] = useAlerts(snap, { requests: VIEW !== 'kitchen', orders: VIEW === 'kitchen' });
-  // Same action names as before; each one is now a request to the shared database.
+  const me = useContext(MeContext);
+  const view = me.staff.role === 'kitchen' ? 'kitchen' : VIEW;
+  const [sound, setSound] = useAlerts(snap, { requests: view !== 'kitchen', orders: view === 'kitchen' });
+  const [approval, setApproval] = useState(null); // { message, resolve }
+  const askApproval = useCallback((message) => new Promise((resolve) => setApproval({ message, resolve })), []);
   const dispatch = useCallback(async (a) => {
+    const [path, method, body] = ROUTES[a.type](a);
     try {
-      switch (a.type) {
-        case 'TOGGLE_86': return await api(`/api/admin/menu/${a.id}`, 'PATCH', { available: !a.available });
-        case 'UPDATE_ITEM': return await api(`/api/admin/menu/${a.id}`, 'PATCH', a.patch);
-        case 'PUBLISH_ITEMS': return await api('/api/admin/menu', 'POST', a.body);
-        case 'DISH_PHOTO': return await api(`/api/admin/menu/${a.id}/photo`, 'POST', { action: a.action });
-        // `from` is the status this screen showed, so a double tap can't move an order on twice.
-        case 'ADVANCE_ORDER': return await api(`/api/admin/orders/${a.id}/advance`, 'POST', { from: a.from });
-        case 'REQUEST_STATUS': return await api(`/api/admin/requests/${a.id}`, 'POST', { status: a.status, ...a.payment });
-        case 'SETTLE': return await api(`/api/admin/tables/${a.table}/settle`, 'POST', a.payment);
-        case 'SET_MODIFIERS': return await api('/api/admin/settings/modifiers', 'PATCH', { modifiers: a.modifiers });
-        case 'SET_TABLE_OCCUPIED': return await api(`/api/admin/tables/${a.table}/occupancy`, 'PATCH', { occupied: a.occupied });
-        case 'SET_TABLE_COUNT': return await api('/api/admin/settings/table-count', 'PATCH', { count: a.count });
-        case 'TABLET_SETTINGS': return await api('/api/admin/settings/tablets', 'PATCH', a.patch);
-        case 'RELEASE_TABLE': return await api(`/api/admin/tables/${a.table}/release`, 'POST', {});
-        case 'CREATE_BILL': return await api(`/api/admin/tables/${a.table}/bill`, 'POST', {});
-        case 'SET_BILLING': return await api('/api/admin/settings/billing', 'PATCH', a.body);
-        case 'HEALTH': return await api('/api/admin/health');
-      }
+      return await api(path, method, body);
     } catch (e) {
+      if (e.status === 403 && /manager.s PIN/.test(e.message) && body) {
+        const approverPin = await askApproval();
+        if (!approverPin) return null;
+        try { return await api(path, method, { ...body, approverPin }); } catch (e2) { toast(e2.message, 'danger'); return null; }
+      }
       if (e.status === 401) { toast('Your staff session ended. Please sign in again.', 'warn'); onExpired(); }
       else toast(e.message, 'danger');
       return null;
     }
-  }, [toast, onExpired]);
+  }, [toast, onExpired, askApproval]);
   const { restaurant } = useContext(RestaurantContext);
-  useEffect(() => { document.title = `${restaurant} · ${{ kitchen: 'Kitchen', floor: 'Floor' }[VIEW] || 'Dashboard'}`; }, [restaurant]);
+  useEffect(() => { document.title = `${restaurant} · ${{ kitchen: 'Kitchen', floor: 'Floor' }[view] || 'Dashboard'}`; }, [restaurant, view]);
   const openRequests = snap ? snap.requests.filter((r) => r.status === 'open').length : 0;
-  if (VIEW === 'kitchen') return snap ? <KitchenScreen state={snap} dispatch={dispatch} now={now} online={online} sound={sound} setSound={setSound} /> : <Loading label="Loading tonight's tickets…" />;
-  if (VIEW === 'floor') return snap ? <FloorView state={snap} dispatch={dispatch} now={now} online={online} sound={sound} setSound={setSound} onLogout={onLogout} service={service} /> : <Loading label="Loading tables…" />;
+  const approvalBox = approval && <ApprovalDialog message={approval.message} onDone={(pin) => { approval.resolve(pin); setApproval(null); }} />;
+  if (view === 'kitchen') return <>{approvalBox}{snap ? <KitchenScreen state={snap} dispatch={dispatch} now={now} online={online} sound={sound} setSound={setSound} onLogout={me.staff.role === 'kitchen' ? onLogout : null} /> : <Loading label="Loading tonight's tickets…" />}</>;
+  if (view === 'floor') return <>{approvalBox}{snap ? <FloorView state={snap} dispatch={dispatch} now={now} online={online} sound={sound} setSound={setSound} onLogout={onLogout} service={service} toast={toast} /> : <Loading label="Loading tables…" />}</>;
   return (
     <>
+      {approvalBox}
       <header className="sticky z-50 pt-3 pb-2 gutter" style={{ top: 'env(safe-area-inset-top, 0px)' }}>
         <nav className="max-w-[1400px] mx-auto glass-nav rounded-2xl px-3 sm:px-5 py-2.5 flex flex-wrap items-center gap-x-4 gap-y-2">
           <div className="mr-auto"><Brand sub="RESTAURANT STAFF" /></div>
@@ -134,6 +166,7 @@ function Dashboard({ toast, onLogout, onExpired, service }) {
           <a href="/floor" target="_blank" rel="noopener" className="flex items-center gap-1.5 text-sm text-muted hover:text-ink"><Icon name="phone" className="w-4 h-4" />Floor view</a>
           <SoundToggle sound={sound} setSound={setSound} />
           <LiveBadge online={online} />
+          <span className="text-sm whitespace-nowrap" title="Signed in">{me.staff.name}{me.staff.name !== ROLE_LABEL[me.staff.role] && <span className="text-muted"> · {ROLE_LABEL[me.staff.role]}</span>}</span>
           <LogoutMenu onLogout={onLogout} />
         </nav>
         <ServiceNotice service={service} />
@@ -145,18 +178,29 @@ function Dashboard({ toast, onLogout, onExpired, service }) {
 
 function Admin({ state, dispatch, now, toast, activeOrders, openRequests }) {
   const { restaurant } = useContext(RestaurantContext);
+  const me = useContext(MeContext);
   const [tab, setTab] = useState('orders');
   const [bill, setBill] = useState(null);
+  const [ticket, setTicket] = useState(null);
+  const [voiding, setVoiding] = useState(null);
   const [settling, setSettling] = useState(null); // { table, requestId? }
   const [health, setHealth] = useState(null);
-  const checkHealth = useCallback(async () => { const h = await dispatch({ type: 'HEALTH' }); if (h) setHealth(h); }, [dispatch]);
+  const canHealth = me.can('security');
+  const checkHealth = useCallback(async () => { if (!canHealth) return; const h = await dispatch({ type: 'HEALTH' }); if (h) setHealth(h); }, [dispatch, canHealth]);
   useEffect(() => { checkHealth(); const id = setInterval(checkHealth, 30000); return () => clearInterval(id); }, [checkHealth]);
+  const hasPrinter = !!(state.printerSettings && (state.printerSettings.kitchen || state.printerSettings.bill));
+  const reprint = async (invoice) => { const b = await dispatch({ type: 'REPRINT_BILL', invoice }); if (b) setBill(b); };
+  const toPrinter = async (b) => { if (await dispatch({ type: 'PRINT_BILL', invoice: b.invoice })) toast('Sent to the printer.'); };
+  const printTicket = async (o) => {
+    if (state.printerSettings && state.printerSettings.kitchen) { if (await dispatch({ type: 'PRINT_TICKET', id: o.id })) toast(`Ticket for ${o.id} sent to the kitchen printer.`); } else setTicket(o);
+  };
   const problems = health ? health.checks.filter((c) => c.status !== 'ok').length : null;
   const printBill = async (table) => { const b = await dispatch({ type: 'CREATE_BILL', table }); if (b) setBill(b); };
   const offCount = state.menu.filter((m) => !m.available).length;
   const blocks = state.security.length;
   const busyTables = state.tables.filter((t) => state.occupancy?.[t]).length;
-  const tabs = [['orders', 'Live Orders', activeOrders], ['tables', 'Tables', null], ['menu', 'Menu Control', null], ['ingest', 'Import Menu', null], ['requests', 'Service Requests', openRequests], ['security', 'Security Log', blocks], ['health', 'Health', problems]];
+  const tabs = [['orders', 'Live Orders', activeOrders, 'orders'], ['tables', 'Tables', null, 'tables'], ['requests', 'Service Requests', openRequests, 'tables'], ['reports', 'Reports', null, 'reports'], ['menu', 'Menu Control', null, 'menu'], ['ingest', 'Import Menu', null, 'menu'],
+    ['staff', 'Staff', null, 'staff'], ['settings', 'Settings', null, 'settings'], ['security', 'Security Log', blocks, 'security'], ['health', 'Health', problems, 'security']].filter((t) => me.can(t[3]));
   const kpis = [
     ['Active orders', activeOrders, `${state.orders.filter((o) => o.status === 'kitchen').length} in the kitchen`],
     ['Open requests', openRequests, 'Server calls and bills'],
@@ -166,14 +210,17 @@ function Admin({ state, dispatch, now, toast, activeOrders, openRequests }) {
   ];
   return (
     <main className="gutter pb-16">
-      {state.meta && state.meta.billingSet === false && (
+      <FailedPrints printers={state.printers} orders={state.orders} dispatch={dispatch} onPrintHere={(f, order) => (order ? setTicket(order) : reprint(f.ref))} />
+      {ticket && <TicketDialog order={ticket} onClose={() => setTicket(null)} />}
+      {voiding && <VoidDialog order={voiding} dispatch={dispatch} toast={toast} onClose={() => setVoiding(null)} />}
+      {state.meta && state.meta.billingSet === false && me.can('settings') && (
         <div className="max-w-[1400px] mx-auto mb-3 rounded-xl bg-[#FFF4E5] border border-[#EBC88F] px-4 py-2.5 text-sm text-[#7A4B06] flex flex-wrap items-center justify-between gap-2">
           <span>Bills show no tax until you set your rate.</span>
-          <button className="font-semibold underline" onClick={() => setTab('tables')}>Set it in Tables, Tax and bill</button>
+          <button className="font-semibold underline" onClick={() => setTab('settings')}>Set it in Settings, Tax and bill</button>
         </div>
       )}
-      {bill && <BillDialog bill={bill} onClose={() => setBill(null)} />}
-      {settling && <SettleDialog {...settling} amount={(state.unpaid || {})[settling.table] || 0} dispatch={dispatch} toast={toast} onClose={() => setSettling(null)} />}
+      {bill && <BillDialog bill={bill} onClose={() => setBill(null)} onPrinter={hasPrinter ? toPrinter : null} />}
+      {settling && <SettleDialog {...settling} amount={(state.unpaid || {})[settling.table] || 0} discount={(state.discounts || {})[settling.table]} printers={state.printerSettings} dispatch={dispatch} toast={toast} onClose={() => setSettling(null)} />}
       <div className="max-w-[1400px] mx-auto">
         <section className="mt-3 flex flex-wrap items-end justify-between gap-3">
           <div>
@@ -200,7 +247,10 @@ function Admin({ state, dispatch, now, toast, activeOrders, openRequests }) {
           </div>
         </div>
         <div className="mt-5">
-          {tab === 'orders' && <OrderQueue orders={state.orders} dispatch={dispatch} now={now} undoMs={state.undoMs} />}
+          {tab === 'orders' && <OrderQueue orders={state.orders} dispatch={dispatch} now={now} undoMs={state.undoMs} onVoid={setVoiding} onTicket={printTicket} />}
+          {tab === 'reports' && <ReportView state={state} dispatch={dispatch} toast={toast} onReprint={reprint} />}
+          {tab === 'staff' && <StaffView toast={toast} />}
+          {tab === 'settings' && <SettingsView state={state} dispatch={dispatch} toast={toast} />}
           {tab === 'tables' && <TablesView state={state} now={now} dispatch={dispatch} toast={toast} printBill={printBill} onSettle={(table) => setSettling({ table })} />}
           {tab === 'menu' && <MenuControl menu={state.menu} photosPending={state.photosPending} dispatch={dispatch} toast={toast} />}
           {tab === 'ingest' && <Ingestor dispatch={dispatch} toast={toast} menu={state.menu} onDone={() => setTab('menu')} />}

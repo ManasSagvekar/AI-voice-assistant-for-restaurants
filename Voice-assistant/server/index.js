@@ -6,7 +6,7 @@ import https from 'node:https';
 import { readFile, mkdir } from 'node:fs/promises';
 import { chmodSync, existsSync, mkdirSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
-import { createHash, randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
+import { createHash, createHmac, randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -18,6 +18,7 @@ import { createLicense } from './license.js';
 import { createBackups } from './backup.js';
 import { validateCall, CATEGORIES, ALLERGEN_KEYS, MODIFIERS, UNDO_MS, RATE_LIMIT, CURRENCIES, setMenuMeta, fmt, hasSizes, sizeId, modifierSettings, describeSplit } from '../shared/engine.js';
 import { createPhotos } from './photos.js';
+import { createPrinters } from './printer.js';
 import { healthChecks } from './health.js';
 import { createTls, networkAddresses } from './tls.js';
 import { isLang } from '../shared/i18n.js';
@@ -154,6 +155,34 @@ function standalonePin() {
 const pinHash = license.licensed ? sha(randomBytes(32)) : standalonePin();
 if (!license.licensed) deviceStore.setting('staff_pin_hash', pinHash);
 const pinOk = (pin) => timingSafeEqual(Buffer.from(sha(pin), 'hex'), Buffer.from(pinHash, 'hex'));
+
+// ---------- staff and roles ----------
+// The restaurant PIN (above) signs in as the owner. Everyone else has a personal 6-digit PIN, made
+// in the dashboard's Staff tab and kept per restaurant as a keyed hash. Roles decide what each may do;
+// a waiter can still give a discount, void or refund when a manager types their PIN to approve it.
+const OWNER = { id: 'owner', name: 'Owner', role: 'owner' };
+const ROLES = ['owner', 'manager', 'waiter', 'kitchen'];
+const CAN = {
+  owner: ['orders', 'tables', 'menu', 'items86', 'discount', 'void', 'refund', 'settings', 'staff', 'reports', 'security'],
+  manager: ['orders', 'tables', 'menu', 'items86', 'discount', 'void', 'refund', 'settings', 'reports', 'security'],
+  waiter: ['orders', 'tables', 'items86'],
+  kitchen: ['orders', 'items86'],
+};
+const can = (who, perm) => !!who && (CAN[who.role] || []).includes(perm);
+const STAFF_PIN = /^\d{6}$/;
+function pinKey(pin) {
+  let secret = store.setting('staff_pin_secret');
+  if (!secret) { secret = randomBytes(32).toString('hex'); store.setting('staff_pin_secret', secret); }
+  return createHmac('sha256', secret).update(pin).digest('hex');
+}
+const isOwnerPin = async (pin) => (license.licensed ? await license.verifyPin(pin) : pinOk(pin));
+// Who a PIN belongs to, or null.
+async function staffFor(pin) {
+  if (typeof pin !== 'string' || !pin || pin.length > 32) return null;
+  if (STAFF_PIN.test(pin)) { const m = store.staffByPinKey(pinKey(pin)); if (m) return m; }
+  return (await isOwnerPin(pin)) ? OWNER : null;
+}
+const staffOf = (req) => { const t = cookies(req).flv_staff; return t ? store.sessionOf(sha(t)) : null; };
 // The client's address. Behind the root `npm run dev` proxy every request arrives from 127.0.0.1, so
 // X-Forwarded-For is believed only from a loopback peer (anyone else could forge it).
 const LOOPBACK = /^(127\.|::1$|::ffff:127\.)/;
@@ -235,6 +264,12 @@ const tabletSettings = () => ({
   voicePrivacy: store.setting('voice_privacy') === 'offline' ? 'offline' : 'standard',
 });
 
+// ---------- receipt printers ----------
+const NO_PRINTERS = { kitchen: null, bill: null, autoKitchen: true, autoReceipt: false };
+const printerConfig = () => { try { return { ...NO_PRINTERS, ...JSON.parse(store.setting('printers') || '{}') }; } catch { return NO_PRINTERS; } };
+const printers = createPrinters({ config: printerConfig, onChange: () => broadcast() });
+const orderById = (orderId) => store.recentOrders().find((o) => o.id === orderId);
+
 // ---------- live updates (SSE) ----------
 const clients = new Set();
 // Snapshots without the menu: it is the largest part and rarely changes, so each screen is sent it
@@ -243,7 +278,8 @@ const menuPart = () => ({ menu: store.menu(), meta: { ...store.menuMeta(), modif
 const tableSnapshot = (t) => ({ table: t, cart: store.cart(t), note: store.note(t), orders: store.tableOrders(t), requests: store.requests(t), usage: assistant.usage(t), now: Date.now() });
 const adminSnapshot = () => ({
   tables: TABLES, photosPending, claims: store.claims(), orders: store.recentOrders(), requests: store.requests(), security: store.security(),
-  payments: store.payments(), cancelled: store.cancelledOrders(), unpaid: store.unpaidTotals(),
+  payments: store.payments(), cancelled: store.cancelledOrders(), unpaid: store.unpaidTotals(), discounts: store.discounts(),
+  printers: printers.state(), printerSettings: printerConfig(),
   occupancy: store.tableStatuses(TABLES), settings: tabletSettings(),
   allergenLog: store.allergenLog(), undoMs: UNDO_MS,
   carts: Object.fromEntries(TABLES.map((t) => [t, store.cart(t).reduce((s, l) => s + l.qty, 0)])), now: Date.now(),
@@ -329,7 +365,7 @@ async function readAudio(req, maxBytes) {
 }
 const decoded = (v) => { try { return decodeURIComponent(v); } catch { return ''; } };
 const cookies = (req) => Object.fromEntries((req.headers.cookie || '').split(';').map((c) => c.trim().split('=')).filter((p) => p[0]).map(([k, ...v]) => [k, decoded(v.join('='))]));
-const isStaff = (req) => { const t = cookies(req).flv_staff; return !!t && store.hasSession(sha(t)); };
+const isStaff = (req) => !!staffOf(req);
 const isSecure = (req) => !!req.socket.encrypted || (LOOPBACK.test(req.socket.remoteAddress || '') && req.headers['x-forwarded-proto'] === 'https');
 const secureCookie = (req) => (isSecure(req) ? '; Secure' : '');
 // Which table this device holds. Staff may open any table's screen without holding it.
@@ -392,6 +428,9 @@ function billingDetails(body) {
   return {
     taxRate: percent(body.taxRate, 'Tax'), serviceRate: percent(body.serviceRate, 'Service charge'), taxIncluded: body.taxIncluded === true,
     taxLabel: text(body.taxLabel, 16) || 'Tax', address: text(body.address, 200), taxId: text(body.taxId, 40), footer: text(body.footer, 120),
+    // GST: show the tax as equal central and state halves (CGST and SGST), with the SAC code.
+    taxSplit: body.taxSplit === true, sac: text(body.sac, 10).replace(/[^0-9]/g, ''),
+    invoicePrefix: text(body.invoicePrefix, 6).toUpperCase().replace(/[^A-Z0-9-]/g, ''),
   };
 }
 // How a table paid. The method is required by the dashboard; older screens that don't send one record 'other'.
@@ -402,6 +441,55 @@ function paymentDetails(body) {
     : typeof body.tip === 'number' && isFinite(body.tip) && body.tip > 0 && body.tip <= 100000 ? Math.round(body.tip * 100) / 100 : bad('Tip must be between 0 and 100,000.');
   return { method, tip };
 }
+// Receipt printers: a private network address (printers sit on the restaurant's own network), the
+// port (9100 on nearly all of them) and the paper width in characters.
+const PRINTER_HOST = /^((10|127)\.\d{1,3}\.\d{1,3}\.\d{1,3}|192\.168\.\d{1,3}\.\d{1,3}|172\.(1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3}|[a-z0-9-]{1,63}(\.local)?)$/i;
+function printerDetails(body) {
+  const one = (v, label) => {
+    if (!v || !v.host) return null;
+    const host = String(v.host).trim();
+    if (!PRINTER_HOST.test(host)) bad(`${label}: use the printer's address on this network, like 192.168.1.50.`);
+    const port = v.port === undefined || v.port === '' ? 9100 : Number(v.port);
+    if (!Number.isInteger(port) || port < 1 || port > 65535) bad(`${label}: the port is a number, usually 9100.`);
+    const width = [32, 42, 48].includes(Number(v.width)) ? Number(v.width) : 48;
+    return { host, port, width };
+  };
+  return { kitchen: one(body.kitchen, 'Kitchen printer'), bill: one(body.bill, 'Bill printer'), autoKitchen: body.autoKitchen !== false, autoReceipt: body.autoReceipt === true };
+}
+// An amount of money typed by staff: 0 to 10,000,000, rounded to cents.
+const cash = (v, label) => {
+  const n = typeof v === 'string' && v.trim() !== '' ? Number(v) : v;
+  return typeof n === 'number' && isFinite(n) && n >= 0 && n <= 1e7 ? Math.round(n * 100) / 100 : bad(`${label} must be an amount from 0 to 10,000,000.`);
+};
+const tableName = (t) => `Table ${t.slice(1)}`;
+function discountDetails(body) {
+  const kind = ['percent', 'amount'].includes(body.kind) ? body.kind : bad('Choose a percentage or an amount.');
+  const value = kind === 'percent'
+    ? (typeof body.value === 'number' && body.value > 0 && body.value <= 100 ? Math.round(body.value * 100) / 100 : bad('A discount is from 0.01 to 100 percent.'))
+    : cash(body.value, 'Discount');
+  if (!value) bad('Enter the discount.');
+  return { kind, value, reason: text(body.reason, 120) || bad('Give a reason for the discount.') };
+}
+// A staff member's name, role and (optionally) the 6-digit PIN typed for them. A PIN must belong to
+// nobody else, including the owner's restaurant PIN.
+async function staffDetails(body, before) {
+  const name = body.name === undefined && before ? before.name : str(body.name, 40, 'Name');
+  const role = body.role === undefined && before ? before.role : ROLES.includes(body.role) ? body.role : bad('Choose a role.');
+  let pin = null;
+  if (typeof body.pin === 'string' && body.pin) {
+    pin = STAFF_PIN.test(body.pin) ? body.pin : bad('A PIN is 6 digits.');
+    if (store.pinKeyTaken(pinKey(pin), before ? before.id : '') || (await isOwnerPin(pin))) bad('That PIN is already in use. Choose another.');
+  }
+  return { name, role, pin };
+}
+async function freshPin() {
+  for (let i = 0; i < 50; i++) {
+    const pin = String(randomInt(100000, 1000000));
+    if (!store.pinKeyTaken(pinKey(pin)) && !(await isOwnerPin(pin).catch(() => false))) return pin;
+  }
+  throw new HttpError(500, 'Could not make a new PIN. Try again.');
+}
+
 // The owner's modifier settings: { key: { on, price } } for any of the built-in modifiers.
 function modifierPatch(body) {
   if (!body.modifiers || typeof body.modifiers !== 'object' || Array.isArray(body.modifiers)) bad('Send the modifier settings.');
@@ -676,6 +764,7 @@ async function route(req, res) {
       if (wait) return tooFast(res, wait, 'Too many orders from this table. Please wait a moment or ask your server.');
       const orderId = store.placeOrder(table);
       if (!orderId) return send(res, 409, { error: 'Your order is empty.' });
+      printers.kitchen(orderById(orderId));
       assistant.forget(table);
       broadcast();
       return send(res, 201, { orderId, undoUntil: Date.now() + UNDO_MS });
@@ -724,6 +813,7 @@ async function route(req, res) {
       // A table already over the assistant's own per-minute limit is refused below without being counted.
       if (assistant.usage(table).used < RATE_LIMIT && !(await countVoice(req, res, 'assistant'))) return;
       const out = assistant.handle(table, typeof body.text === 'string' ? body.text.slice(0, 1000) : '', lang);
+      if (out.body.effects && out.body.effects.orderPlaced) printers.kitchen(orderById(out.body.effects.orderPlaced.id));
       broadcast();
       return send(res, out.status, out.body, out.status === 429 ? { 'Retry-After': String(out.body.retryAfter) } : {});
     } else return send(res, 404, { error: 'Not found' });
@@ -735,31 +825,152 @@ async function route(req, res) {
   if (p === '/api/admin/login' && method === 'POST') {
     if (!allowAttempt(req)) return send(res, 429, { error: 'Too many attempts. Wait a minute and try again.' });
     const body = await readJson(req);
-    let ok;
-    try { ok = typeof body.pin === 'string' && (license.licensed ? await license.verifyPin(body.pin) : pinOk(body.pin)); } catch (e) {
+    let who;
+    try { who = await staffFor(body.pin); } catch (e) {
       console.error('[license]', e.message);
       return send(res, 503, { error: "Can't reach the licence server. Check the internet connection and try again." });
     }
-    if (!ok) { noteWrongGuess(); return send(res, 401, { error: 'That PIN is not correct.' }); }
+    if (!who) { noteWrongGuess(); return send(res, 401, { error: 'That PIN is not correct.' }); }
     loginAttempts.clear(req);
     const token = randomBytes(32).toString('base64url');
-    store.addSession(sha(token), SESSION_TTL);
-    return send(res, 200, { ok: true }, { 'Set-Cookie': `flv_staff=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${SESSION_TTL / 1000}${secureCookie(req)}` });
+    store.addSession(sha(token), SESSION_TTL, who);
+    store.logActivity(who, 'sign_in', who.role);
+    return send(res, 200, { ok: true, staff: who, can: CAN[who.role] }, { 'Set-Cookie': `flv_staff=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${SESSION_TTL / 1000}${secureCookie(req)}` });
   }
   if (p.startsWith('/api/admin/')) {
-    if (!isStaff(req)) return send(res, 401, { error: 'Staff login required.' });
+    const who = staffOf(req);
+    if (!who) return send(res, 401, { error: 'Staff login required.' });
     const sub = p.slice('/api/admin'.length);
-    if (method === 'GET' && sub === '/me') return send(res, 200, { ok: true });
-    if (method === 'GET' && sub === '/health') return send(res, 200, healthChecks({ now: Date.now(), licence: license.status(), licensed: license.licensed }));
+    const need = (perm) => { if (!can(who, perm)) throw new HttpError(403, "Your role can't do that. Ask a manager."); };
+    // A discount, void or refund by someone whose role can't: allowed when a manager or the owner
+    // types their PIN on the same screen. Returns the person responsible.
+    const approved = async (perm, body) => {
+      if (can(who, perm)) return { ...who, note: '' };
+      if (typeof body.approverPin !== 'string' || !body.approverPin) throw new HttpError(403, "This needs a manager's PIN.");
+      if (!allowAttempt(req)) throw new HttpError(429, 'Too many attempts. Wait a minute and try again.');
+      const boss = await staffFor(body.approverPin);
+      if (!boss || !can(boss, perm)) { noteWrongGuess(); throw new HttpError(403, "That PIN can't approve this."); }
+      return { ...boss, note: ` (asked by ${who.name})` };
+    };
+    if (method === 'GET' && sub === '/me') return send(res, 200, { ok: true, staff: who, can: CAN[who.role] });
+    if (method === 'GET' && sub === '/health') { need('security'); return send(res, 200, healthChecks({ now: Date.now(), licence: license.status(), licensed: license.licensed })); }
     if (method === 'GET' && sub === '/events') return openStream(req, res, { role: 'admin' });
     if (method === 'POST' && sub === '/logout') {
+      store.logActivity(who, 'sign_out');
       store.dropSession(sha(cookies(req).flv_staff));
       return send(res, 200, { ok: true }, { 'Set-Cookie': 'flv_staff=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0' });
     }
+    // ----- staff, reports and the activity record -----
+    if (method === 'GET' && sub === '/staff') { need('staff'); return send(res, 200, { staff: store.staffList() }); }
+    if (method === 'GET' && sub === '/activity') { need('reports'); return send(res, 200, { activity: store.activity() }); }
+    if (method === 'GET' && sub === '/report') { need('reports'); return send(res, 200, { report: store.report({ float: cash(new URL(req.url, 'http://x').searchParams.get('float') || 0, 'Opening cash') }), closes: store.dayCloses() }); }
+    if (method === 'GET' && (r = sub.match(/^\/bills\/([\w%-]{1,60})$/))) {
+      need('tables');
+      const b = store.bill(decodeURIComponent(r[1]));
+      return b ? send(res, 200, { ...b, reprint: true }) : send(res, 404, { error: 'Bill not found.' });
+    }
     const body = method === 'GET' ? {} : await readJson(req);
+    if (method === 'POST' && sub === '/staff') {
+      need('staff');
+      const m = await staffDetails(body, null);
+      const pin = m.pin || await freshPin();
+      const added = store.addStaff({ name: m.name, role: m.role, pinKey: pinKey(pin) });
+      store.logActivity(who, 'staff_added', `${added.name} (${added.role})`);
+      broadcast();
+      return send(res, 201, { staff: added, pin });
+    }
+    if (method === 'PATCH' && (r = sub.match(/^\/staff\/(STF-[A-F0-9]{8})$/))) {
+      need('staff');
+      const before = store.staffMember(r[1]);
+      if (!before) return send(res, 404, { error: 'Staff member not found.' });
+      const m = await staffDetails(body, before);
+      const pin = body.newPin === true ? await freshPin() : m.pin || null;
+      const after = store.updateStaff(r[1], { name: m.name, role: m.role, pinKey: pin ? pinKey(pin) : null, active: body.active === false ? false : undefined });
+      store.logActivity(who, body.active === false ? 'staff_off' : pin ? 'staff_new_pin' : 'staff_changed', `${after.name} (${after.role})`);
+      return send(res, 200, { staff: after, pin });
+    }
+    if (method === 'POST' && sub === '/printers/test') {
+      need('settings');
+      if (!['kitchen', 'bill'].includes(body.which)) bad('Choose a printer.');
+      if (!printers.test(body.which)) bad('Set that printer up first.');
+      return send(res, 202, { ok: true });
+    }
+    if (method === 'POST' && (r = sub.match(/^\/printers\/failed\/(P\d{1,8})\/dismiss$/))) { printers.dismiss(r[1]); return send(res, 200, { ok: true }); }
+    if (method === 'POST' && (r = sub.match(/^\/orders\/([\w-]+)\/ticket$/))) {
+      need('orders');
+      const o = orderById(r[1]);
+      if (!o) return send(res, 404, { error: 'Order not found.' });
+      if (!printers.kitchen(o, { reprint: true, force: true })) bad('No kitchen printer is set up. Use Print here instead.');
+      return send(res, 202, { ok: true });
+    }
+    if (method === 'POST' && (r = sub.match(/^\/bills\/([\w%-]{1,60})\/print$/))) {
+      need('tables');
+      const b = store.bill(decodeURIComponent(r[1]));
+      if (!b) return send(res, 404, { error: 'Bill not found.' });
+      if (!printers.bill({ ...b, reprint: true })) bad('No printer is set up. Use Print here instead.');
+      return send(res, 202, { ok: true });
+    }
+    if (method === 'POST' && sub === '/report/print') {
+      need('reports');
+      const close = body.close ? store.dayCloses().find((c) => c.id === body.close) : null;
+      const rep = close ? close.report : store.report({ float: cash(body.float || 0, 'Opening cash') });
+      if (!printers.report(rep, { restaurant: license.status().name, closed: close })) bad('No printer is set up. Use Print here instead.');
+      return send(res, 202, { ok: true });
+    }
+    if (method === 'POST' && sub === '/report/close') {
+      need('reports');
+      const counted = body.countedCash === null || body.countedCash === undefined ? null : cash(body.countedCash, 'Counted cash');
+      const close = store.closeDay({ countedCash: counted, float: cash(body.float || 0, 'Opening cash') }, who);
+      store.logActivity(who, 'day_closed', `${fmt(close.report.takings)} taken${counted === null ? '' : `, cash ${close.difference === 0 ? 'matches' : `off by ${fmt(close.difference)}`}`}`);
+      return send(res, 200, { close });
+    }
+    if (method === 'POST' && (r = sub.match(/^\/tables\/(T\d{1,2})\/discount$/))) {
+      if (!TABLES.includes(r[1])) return send(res, 404, { error: 'Unknown table.' });
+      const by = await approved('discount', body);
+      const d = body.kind === null ? null : discountDetails(body);
+      store.setDiscount(r[1], d, by);
+      store.logActivity(by, d ? 'discount' : 'discount_removed', `${tableName(r[1])}${d ? `: ${d.kind === 'percent' ? `${d.value}%` : fmt(d.value)}, ${d.reason}` : ''}${by.note}`);
+      broadcast();
+      return send(res, 200, { discount: d, total: store.unpaidTotals()[r[1]] || 0 });
+    }
+    if (method === 'POST' && (r = sub.match(/^\/orders\/([\w-]+)\/void$/))) {
+      const by = await approved('void', body);
+      if (!Number.isInteger(body.line) || body.line < 0 || body.line > 200) bad('Choose the dish to void.');
+      if (!Number.isInteger(body.qty) || body.qty < 1 || body.qty > 10) bad('Choose how many to void.');
+      const reason = text(body.reason, 120) || bad('Give a reason.');
+      const v = store.voidLine(r[1], body.line, body.qty, reason, by);
+      if (!v.ok) return send(res, 404, { error: 'That dish is no longer on an unpaid order.' });
+      store.logActivity(by, 'void', `${tableName(v.table)}, ${r[1]}: ${v.qty} × ${v.item} (${fmt(v.amount)}), ${reason}${by.note}`);
+      printers.voided({ order: r[1], table: v.table, item: v.item, qty: v.qty, reason, by: by.name });
+      broadcast();
+      return send(res, 200, v);
+    }
+    if (method === 'POST' && (r = sub.match(/^\/payments\/(PAY-[A-F0-9]{8})\/refund$/))) {
+      const by = await approved('refund', body);
+      const amount = cash(body.amount, 'Refund');
+      if (amount <= 0) bad('Enter the amount to refund.');
+      const method_ = PAY_METHODS.includes(body.method) ? body.method : bad('Choose how the money goes back.');
+      const reason = text(body.reason, 120) || bad('Give a reason.');
+      const out = store.refund(r[1], { amount, method: method_, reason }, by);
+      if (!out.ok) return out.reason === 'not_found' ? send(res, 404, { error: 'Payment not found.' }) : send(res, 400, { error: `At most ${fmt(out.left)} can still be refunded on this payment.` });
+      store.logActivity(by, 'refund', `${tableName(out.refund.table)}, ${out.refund.invoice || out.refund.payment}: ${fmt(amount)} by ${method_}, ${reason}${by.note}`);
+      broadcast();
+      return send(res, 200, out);
+    }
+    if (method === 'PATCH' && sub.startsWith('/settings/')) {
+      need('settings');
+      store.logActivity(who, 'settings', sub.slice('/settings/'.length));
+    }
     if (method === 'PATCH' && (r = sub.match(/^\/menu\/([\w-]+)$/))) {
-      if (!store.updateItem(r[1], itemPatch(body, r[1]))) return send(res, 404, { error: 'Dish not found.' });
+      // Taking a dish off (86) or back on is for everyone on shift; other menu edits are for managers.
+      const only86 = Object.keys(body).length === 1 && 'available' in body;
+      need(only86 ? 'items86' : 'menu');
+      const dish = store.updateItem(r[1], itemPatch(body, r[1]));
+      if (!dish) return send(res, 404, { error: 'Dish not found.' });
+      store.logActivity(who, only86 ? (body.available ? 'dish_on' : 'dish_off') : 'dish_changed', dish.name);
     } else if (method === 'POST' && sub === '/menu') {
+      need('menu');
+      store.logActivity(who, 'menu_import', `${Array.isArray(body.items) ? body.items.length : 0} dishes${body.replace === true ? ', replacing the menu' : ''}`);
       if (!Array.isArray(body.items) || !body.items.length || body.items.length > 200) bad('Send 1-200 dishes.');
       // An imported menu brings its own sections and currency, and may replace the whole menu.
       const sections = body.sections === undefined ? [] : Array.isArray(body.sections) && body.sections.length <= 40
@@ -779,6 +990,7 @@ async function route(req, res) {
       broadcast();
       return send(res, 201, { added: added.length });
     } else if (method === 'POST' && (r = sub.match(/^\/menu\/([\w-]+)\/photo$/))) {
+      need('menu');
       const dish = store.item(r[1]);
       if (!dish) return send(res, 404, { error: 'Dish not found.' });
       if (body.action === 'remove') store.updateItem(dish.id, { img: null, imgCredit: null, imgSource: null });
@@ -792,22 +1004,31 @@ async function route(req, res) {
         store.updateItem(dish.id, { img: photo.img, imgCredit: photo.credit, imgSource: photo.source });
       } else bad('Unknown photo action.');
     } else if (method === 'PATCH' && (r = sub.match(/^\/tables\/(T\d{1,2})\/occupancy$/))) {
+      need('tables');
       if (!TABLES.includes(r[1])) return send(res, 404, { error: 'Unknown table.' });
       if (typeof body.occupied !== 'boolean') bad('occupied must be a boolean.');
       store.setTableOccupied(r[1], body.occupied);
     } else if (method === 'POST' && (r = sub.match(/^\/tables\/(T\d{1,2})\/release$/))) {
+      need('tables');
+      store.logActivity(who, 'table_released', tableName(r[1]));
       if (!TABLES.includes(r[1])) return send(res, 404, { error: 'Unknown table.' });
       store.releaseTable(r[1]);
       for (const c of clients) if (c.role === 'table' && c.table === r[1]) { c.res.end(); clients.delete(c); }
     } else if (method === 'POST' && (r = sub.match(/^\/tables\/(T\d{1,2})\/bill$/))) {
+      need('tables');
       if (!TABLES.includes(r[1])) return send(res, 404, { error: 'Unknown table.' });
       const bill = store.createBill(r[1], { restaurant: license.status().name });
       if (!bill) return send(res, 404, { error: 'This table has no orders to bill yet.' });
+      if (body.print === true) printers.bill(bill);
+      broadcast();
       return send(res, 200, bill);
     } else if (method === 'POST' && (r = sub.match(/^\/tables\/(T\d{1,2})\/settle$/))) {
       // Paid, with or without a bill request from the tablet.
+      need('tables');
       if (!TABLES.includes(r[1])) return send(res, 404, { error: 'Unknown table.' });
-      const payment = store.settleTable(r[1], paymentDetails(body));
+      const payment = store.settleTable(r[1], { ...paymentDetails(body), restaurant: license.status().name, who });
+      if (payment) store.logActivity(who, 'payment', `${tableName(r[1])}, ${payment.invoice}: ${fmt(payment.amount)} by ${payment.method}${payment.tip ? `, tip ${fmt(payment.tip)}` : ''}`);
+      if (payment && (body.printReceipt === true || (body.printReceipt === undefined && printerConfig().autoReceipt))) printers.bill(store.bill(payment.invoice));
       assistant.forget(r[1]);
       broadcast();
       return send(res, 200, { payment });
@@ -817,6 +1038,8 @@ async function route(req, res) {
     } else if (method === 'PATCH' && sub === '/settings/billing') {
       store.setMenuMeta({ billing: billingDetails(body) });
       setMenuMeta(store.menuMeta());
+    } else if (method === 'PATCH' && sub === '/settings/printers') {
+      store.setting('printers', JSON.stringify(printerDetails(body)));
     } else if (method === 'PATCH' && sub === '/settings/tablets') {
       if ('vad' in body) store.setting('tablet_vad', ['normal', 'noisy'].includes(body.vad) ? body.vad : bad('Unknown microphone setting.'));
       if ('voicePrivacy' in body) store.setting('voice_privacy', ['standard', 'offline'].includes(body.voicePrivacy) ? body.voicePrivacy : bad('Unknown voice setting.'));
@@ -831,11 +1054,13 @@ async function route(req, res) {
       broadcast();
       return send(res, 200, { tables: TABLES });
     } else if (method === 'POST' && (r = sub.match(/^\/orders\/([\w-]+)\/advance$/))) {
+      need('orders');
       const from = body.from === undefined ? null : ['received', 'kitchen'].includes(body.from) ? body.from : bad('Unknown order status.');
       if (!store.advanceOrder(r[1], from)) return send(res, 404, { error: 'Order not found.' });
     } else if (method === 'POST' && (r = sub.match(/^\/requests\/([\w-]+)$/))) {
+      need('tables');
       if (!['acknowledged', 'done'].includes(body.status)) bad('Unknown status.');
-      if (!store.setRequestStatus(r[1], body.status, paymentDetails(body))) return send(res, 404, { error: 'Request not found.' });
+      if (!store.setRequestStatus(r[1], body.status, { ...paymentDetails(body), restaurant: license.status().name, who })) return send(res, 404, { error: 'Request not found.' });
     } else return send(res, 404, { error: 'Not found' });
     broadcast();
     return send(res, 200, { ok: true });
