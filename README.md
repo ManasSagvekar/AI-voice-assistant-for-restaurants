@@ -73,7 +73,7 @@ npm run dev
 
 Open [http://localhost:3100/admin](http://localhost:3100/admin). For welcome emails and billing, configure the optional Resend and Razorpay values described in [`Admin/README.md`](./Admin/README.md).
 
-Every restaurant's username, email and staff PIN are kept in `C:\AI-assistant\Crisp-Logins.xlsx`, outside this repository. The workspace `npm run dev` refreshes it every 5 minutes; `npm run export-logins` in `Admin` refreshes it by hand. Passwords aren't in it: Supabase can't give them back.
+Every restaurant's username, email and staff PIN are kept in `C:\AI-assistant\Crisp-Logins.xlsx`, outside this repository. The workspace `npm run dev` refreshes it every 5 minutes; `npm run export-logins` in `Admin` refreshes it by hand. Passwords aren't in it: Supabase can't give them back. A daily copy of all Supabase data goes to `C:\AI-assistant\supabase-backups` the same way (`npm run backup-supabase`).
 
 ## Connect a restaurant to Supabase licensing
 
