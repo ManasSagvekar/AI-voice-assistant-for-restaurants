@@ -42,8 +42,22 @@ Then for each restaurant's Voice-assistant, set `SUPABASE_URL` and `SUPABASE_ANO
 - **Plan-end reminders**: restaurants are emailed 7 days and 1 day before their plan ends, with a payment link when Razorpay is set up. In production, `vercel.json` calls `/admin/api/cron/reminders` daily (set `CRON_SECRET`); elsewhere, call that URL daily with `Authorization: Bearer <CRON_SECRET>`, or press **Send due reminders** on the dashboard. Extending a plan re-arms both reminders.
 - **Admin sign-in**: admins sign in with a password. 2-step sign-in is switched off for now and planned to return before this app is hosted publicly: set `ADMIN_2FA=on` to require a code from an authenticator app, set up at each admin's first sign-in. Either way, the security migration's database rules refuse an admin session that has no second step, because the anon key is public and a stolen password could otherwise go straight to Supabase; this app is unaffected because it reads data with the service role after its own check. For a lost phone, run `npm run reset-admin-2fa -- <email>` on a computer with the service role key.
 - **Activity** (`/activity`): a permanent record of who did what, when and from where, plus payments confirmed by Razorpay. A database trigger stops anyone editing or removing it, even with the service role key. It never holds passwords, PINs or links.
+- **Logins sheet**: `npm run export-logins` writes every restaurant's name, username, email, staff PIN, status and plan, plus the admin accounts, to `C:\AI-assistant\Crisp-Logins.xlsx` (set `LOGINS_FILE` for another place). The workspace `npm run dev` runs it at start and every 5 minutes, so a new restaurant appears within 5 minutes; the file is only rewritten when an account, PIN or status changes, and a `[logins]` line names any new restaurant. Passwords can't be included: Supabase keeps only a hash, and owners choose their own from the link. The file holds live PINs, so it sits outside `Project` (out of git); keep it off shared drives. If it's open in Excel, that update is skipped until the file is closed.
 - **Security notices**: the dashboard warns if anyone can still sign up to the Supabase project, or if the security migration hasn't been applied.
 - **Privacy**: no revenue, order or sales data exists in this schema. Usage is stored as hourly request counts per type.
+
+## Hosting on Vercel
+
+1. In Vercel, **Add New → Project** and import the GitHub repository. Set **Root Directory** to `Admin`; the framework is detected as Next.js. Vercel's free Hobby plan is for non-commercial use, so use Pro for paying restaurants.
+2. Under **Settings → Environment Variables**, paste the contents of `.env.local` (the Supabase keys and `CRON_SECRET`), then add:
+   - `ADMIN_2FA=on`: admins need an authenticator app once the portal is on the internet.
+   - `ADMIN_PUBLIC_URL=https://<your domain>/admin`, so set-password links are emailed instead of shown.
+   - `RESEND_API_KEY`, `EMAIL_FROM`, the `RAZORPAY_*` values and `BILLING_CURRENCY` when those accounts are ready.
+3. Deploy, then add your domain under **Settings → Domains**. The portal is at `https://<your domain>/admin`.
+4. In Razorpay, point the webhook at `https://<your domain>/admin/api/razorpay/webhook`.
+5. On each restaurant computer that isn't started from the workspace `npm run dev`, set `ADMIN_URL=https://<your domain>/admin` in `Voice-assistant/.env`. Connecting a computer needs it once the `20261109` migration is applied.
+
+`vercel.json` already runs the plan-end reminders every day at 09:00 India time (03:30 UTC).
 
 ## Security notes
 
