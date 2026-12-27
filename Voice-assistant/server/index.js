@@ -640,7 +640,8 @@ async function route(req, res) {
     const set = tabletSettings();
     const vb = voicebox.status();
     const tts = vb ? { tts: 'voicebox', voice: vb.voice, rate: vb.rate } :w && w.voice ? { tts: 'piper', voice: w.voice } : { tts: 'browser' };
-    const common = { vad: set.vad, offlineOnly: set.voicePrivacy === 'offline', ...tts };
+    // ai: the words (never audio) go to Claude through the Admin app; never with the offline privacy setting.
+    const common = { vad: set.vad, offlineOnly: set.voicePrivacy === 'offline', ai: set.voicePrivacy !== 'offline' && brain.status() === 'on', ...tts };
     return send(res, 200, w
       ? { engine: 'whisper', model: w.model, device: w.device, languages: w.languages || ['en'], ...common }
       : { engine: 'browser', languages: ['en'], ...common });
@@ -824,7 +825,8 @@ async function route(req, res) {
       if (wait) return send(res, 429, { error: 'voice_busy', retryAfter: wait }, { 'Retry-After': String(wait) });
       // A table already over the assistant's own per-minute limit is refused below without being counted.
       if (assistant.usage(table).used < RATE_LIMIT && !(await countVoice(req, res, 'assistant'))) return;
-      const out = await assistant.ask(table, typeof body.text === 'string' ? body.text.slice(0, 1000) : '', lang, brain);
+      // The tablets' "offline only" privacy setting keeps guests' words on this computer too.
+      const out = await assistant.ask(table, typeof body.text === 'string' ? body.text.slice(0, 1000) : '', lang, tabletSettings().voicePrivacy === 'offline' ? null : brain);
       if (out.body.effects && out.body.effects.orderPlaced) printers.kitchen(orderById(out.body.effects.orderPlaced.id));
       broadcast();
       return send(res, out.status, out.body, out.status === 429 ? { 'Retry-After': String(out.body.retryAfter) } : {});

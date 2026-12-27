@@ -606,7 +606,7 @@ export const VoiceAssistant = React.forwardRef(function VoiceAssistant({ table, 
             : samplePhrases(menu, prefs.lang).map((p) => <span key={p} className="phrase cursor-default">{p}</span>)}
         </div>
       </div>
-      <p className="px-4 pb-4 text-[11.5px] text-muted flex gap-1.5"><Icon name="info" className="w-3.5 h-3.5 shrink-0 mt-0.5" /><span>{heardBy} {spokenBy}</span></p>
+      <p className="px-4 pb-4 text-[11.5px] text-muted flex gap-1.5"><Icon name="info" className="w-3.5 h-3.5 shrink-0 mt-0.5" /><span>{heardBy}{voice.ai && !voice.offlineOnly ? ` ${t.wordsAi}` : ''} {spokenBy}</span></p>
     </div>
   );
 });

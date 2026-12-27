@@ -143,6 +143,8 @@ With `ADMIN_URL` set and `ANTHROPIC_API_KEY` set in the Admin app, Claude works 
 
 Each request goes to the Admin app's `/admin/api/assistant`, signed with this restaurant's own session, and the Admin app calls Claude. The Anthropic key never leaves the Admin app, and only a restaurant that is in service gets an answer. What is sent: the words heard, the dish names and ids, sizes and extras, and what's in the order so far. No prices, no table or staff names, and no audio. Answers to the assistant's own yes/no questions ("Shall I send it?") are handled here without asking Claude.
 
+Guests are told on the tablet, under the microphone, that their words go to Anthropic's Claude whenever it is in use (in English, Hindi and Marathi). Tablets set to keep voice on this computer (the offline voice privacy setting) never send words to Claude either.
+
 If Claude doesn't answer within 9 seconds, or the Admin app isn't set up, the built-in matcher handles the request and Claude is left alone for a minute (10 minutes when the Admin app has no key), so guests never wait on a slow connection. The **Health** tab shows which one is in use. `server/brain.js` does this side; the prompt and tool list are in `Admin/src/lib/assistantBrain.ts`.
 
 ## Limits and protections

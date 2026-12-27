@@ -120,6 +120,11 @@ test('prices can only be changed per size on a dish with sizes, and bills need a
   assert.equal((await staff('/api/admin/tables/T1/bill', 'POST', {})).data.table, 'T1');
 });
 
+test('tablets are told whether guests\' words go to Claude, which they don\'t without a restaurant account', async () => {
+  const { data } = await device('192.168.1.71')('/api/voice');
+  assert.equal(data.ai, false);
+});
+
 test('the health report needs a staff sign-in, and reports on the running server', async () => {
   const guest = device('192.168.1.69');
   assert.equal((await guest('/api/admin/health')).status, 401);

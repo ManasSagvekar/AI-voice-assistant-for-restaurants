@@ -192,3 +192,12 @@ input[type='search'] { flex: 1; min-width: 200px; max-width: 360px; }
   .rtable td { grid-template-columns: minmax(0, 1fr); gap: 2px; }
   .topbar-inner { flex-wrap: wrap; }
 }
+
+/* Public legal pages */
+.legal { max-width: 760px; margin: 0 auto; padding: 24px 18px 48px; display: flex; flex-direction: column; gap: 16px; line-height: 1.6; }
+.legal nav { display: flex; flex-wrap: wrap; gap: 6px 18px; align-items: baseline; border-bottom: 1px solid var(--line); padding-bottom: 12px; }
+.legal nav a { color: var(--muted); text-decoration: none; font-size: 14px; }
+.legal nav a:hover { color: inherit; text-decoration: underline; }
+.legal h2 { font-size: 17px; margin: 22px 0 4px; }
+.legal ul { padding-left: 20px; }
+.legal li { margin: 4px 0; }
