@@ -1,0 +1,7 @@
+# Never upload local secrets or build output when deploying with the Vercel CLI from this folder.
+# Settings come from the Vercel project's Environment Variables instead.
+.env
+.env*.local
+node_modules/
+.next/
+*.tsbuildinfo

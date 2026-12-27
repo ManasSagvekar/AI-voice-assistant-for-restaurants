@@ -62,7 +62,9 @@ Then for each restaurant's Voice-assistant, set `SUPABASE_URL` and `SUPABASE_ANO
 4. In Razorpay, point the webhook at `https://<your domain>/admin/api/razorpay/webhook`.
 5. On each restaurant computer that isn't started from the workspace `npm run dev`, set `ADMIN_URL=https://<your domain>/admin` in `Voice-assistant/.env`. Connecting a computer needs it once the `20261109` migration is applied.
 
-`vercel.json` already runs the plan-end reminders every day at 09:00 India time (03:30 UTC).
+`vercel.json` already runs the plan-end reminders every day at 09:00 India time (03:30 UTC), and names the framework (Next.js) so a project created from the command line builds correctly.
+
+**From the command line instead** (what the current test deployment uses): from this `Admin` folder, `npx vercel link --project <name>`, add each setting with `npx vercel env add <NAME> production`, then `npx vercel deploy --prod`. `.vercelignore` keeps `.env.local` and build output from being uploaded. `vercel link` adds a `VERCEL_OIDC_TOKEN` line to `.env.local`; it is harmless. The bare address (`/`) redirects to `/admin`. Deploying this way doesn't redeploy on every push; run `npx vercel deploy --prod` again after changes, or connect the repository in Vercel as above.
 
 ## Security notes
 

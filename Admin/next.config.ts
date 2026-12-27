@@ -11,6 +11,10 @@ const config: NextConfig = {
   // Served at /admin so it can share one address with the Voice-assistant (see ../../scripts/dev.mjs).
   basePath: '/admin',
   poweredByHeader: false,
+  // Hosted on its own (Vercel), the bare address would be a 404. Under the workspace dev script, / never reaches this app.
+  async redirects() {
+    return [{ source: '/', destination: '/admin', basePath: false, permanent: false }];
+  },
   async headers() {
     return [{
       source: '/:path*',
