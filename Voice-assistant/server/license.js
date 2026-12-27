@@ -22,10 +22,10 @@ const POLL_MS = 10000;
 const OFFLINE_AFTER_MS = 45000;
 const HEARTBEAT_MS = 2 * 60e3; // no answer for this long counts as offline (shown to staff only)
 
-export function createLicense(store, { url, anonKey, name = 'Restaurant', adminUrl = '', version = '', onBlock = () => {}, onRestaurant = () => {} }) {
+export function createLicense(store, { url, anonKey, name = 'Restaurant', adminUrl = '', version = '', dashboardUrl = () => null, onBlock = () => {}, onRestaurant = () => {} }) {
   if (!url || !anonKey) {
     const standalone = { state: 'standalone', active: true, linked: true, name, offline: false, usage: 'ok' };
-    return { licensed: false, status: () => standalone, start() {}, useVoice: async () => ({ ok: true, status: standalone }), accessToken: async () => null };
+    return { licensed: false, status: () => standalone, start() {}, useVoice: async () => ({ ok: true, status: standalone }), accessToken: async () => null, beatSoon() {} };
   }
 
   const sb = createSupabase(url, anonKey);
@@ -100,16 +100,27 @@ export function createLicense(store, { url, anonKey, name = 'Restaurant', adminU
     lastError = e.message;
   }
 
-  // Tells the Admin dashboard this computer is on, every two minutes. Databases without the heartbeat
-  // migration answer 404; this then tries again only once an hour.
+  // Tells the Admin dashboard this computer is on, every two minutes, with the remote dashboard's address
+  // when it has one. Databases without the heartbeat migration answer 404; this then tries again only once an
+  // hour. One without the remote-dashboard migration gets the heartbeat without the address.
   const startedAt = new Date().toISOString();
   let nextBeat = 0;
+  let sendUrl = true;
   async function heartbeat(tok) {
     if (Date.now() < nextBeat) return;
     nextBeat = Date.now() + HEARTBEAT_MS;
-    try { await sb.rpc('device_heartbeat', { p_version: String(version).slice(0, 40), p_started_at: startedAt }, tok); }
-    catch (e) { if (e.status === 404) nextBeat = Date.now() + 3600e3; }
+    const beat = { p_version: String(version).slice(0, 40), p_started_at: startedAt };
+    const url = dashboardUrl();
+    try {
+      if (url && sendUrl) {
+        try { return await sb.rpc('device_heartbeat', { ...beat, p_dashboard_url: url }, tok); }
+        catch (e) { if (e.status !== 404) throw e; sendUrl = false; }
+      }
+      await sb.rpc('device_heartbeat', beat, tok);
+    } catch (e) { if (e.status === 404) nextBeat = Date.now() + 3600e3; }
   }
+  // A new remote address goes to the portal at the next check (within 10 seconds), not in two minutes.
+  const beatSoon = () => { nextBeat = 0; sendUrl = true; };
 
   async function check() {
     try {
@@ -239,5 +250,5 @@ export function createLicense(store, { url, anonKey, name = 'Restaurant', adminU
   // The restaurant's session token, for the Admin app's assistant route; null when not signed in or offline.
   const accessToken = async () => { if (!linked() || !status().active) return null; try { return await token(); } catch { return null; } };
 
-  return { licensed: true, status, start, link, isOwner, signOut, verifyPin, useVoice, accessToken };
+  return { licensed: true, status, start, link, isOwner, signOut, verifyPin, useVoice, accessToken, beatSoon };
 }

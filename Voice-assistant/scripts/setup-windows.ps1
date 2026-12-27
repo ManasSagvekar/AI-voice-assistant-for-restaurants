@@ -10,7 +10,9 @@ administrator), and makes Windows start the app at sign-in with `npm run supervi
 if it stops and updates it at night. Running it again is safe: finished steps are skipped.
 
 Options: -SupabaseUrl, -AnonKey, -AdminUrl (asked for when missing and not already in .env),
--NoWhisper, -NoAutostart, -NoSleepChange, -DryRun (only says what it would do).
+-NoWhisper, -NoAutostart, -NoSleepChange, -DryRun (only says what it would do),
+-RemoteAccess (installs Cloudflare's cloudflared so the owner can open the staff dashboard away from the
+restaurant; the address appears in the Admin portal).
 #>
 param(
   [string]$SupabaseUrl,
@@ -19,6 +21,7 @@ param(
   [switch]$NoWhisper,
   [switch]$NoAutostart,
   [switch]$NoSleepChange,
+  [switch]$RemoteAccess,
   [switch]$DryRun
 )
 $ErrorActionPreference = 'Stop'
@@ -45,6 +48,7 @@ $needs = @(
   @{ Cmd = 'git'; Id = 'Git.Git'; Name = 'Git' }
 )
 if (-not $NoWhisper) { $needs += @{ Cmd = 'python'; Id = 'Python.Python.3.12'; Name = 'Python 3.12' } }
+if ($RemoteAccess) { $needs += @{ Cmd = 'cloudflared'; Id = 'Cloudflare.cloudflared'; Name = 'Cloudflare Tunnel (cloudflared)' } }
 foreach ($n in $needs) {
   # The Microsoft Store's python.exe stub doesn't count as Python.
   $found = (Have $n.Cmd) -and -not ($n.Cmd -eq 'python' -and (Get-Command python).Source -like '*WindowsApps*')
@@ -93,6 +97,7 @@ foreach ($key in $wanted.Keys) {
   $answer = Read-Host "   $prompt (Enter to leave unset)"
   if ($answer) { Set-EnvValue $key $answer.Trim() }
 }
+if ($RemoteAccess) { Set-EnvValue 'REMOTE_ACCESS' 'on' }
 if ((Get-EnvValue 'SUPABASE_ANON_KEY') -match 'service_role') { throw 'That is the service role key. Put only the anon key on restaurant computers.' }
 
 # ---------- Whisper ----------

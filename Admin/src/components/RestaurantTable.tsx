@@ -8,7 +8,7 @@ type Filter = 'all' | 'active' | 'suspended' | 'flagged';
 const FILTERS: [Filter, string][] = [['all', 'All'], ['active', 'Active'], ['suspended', 'Suspended'], ['flagged', 'Flagged']];
 const REASONS = { payment: 'Payment unpaid', expired: 'Plan expired', manual: 'Suspended by admin' } as const;
 // Computers report every 2 minutes; 5 minutes of silence counts as off.
-function computerLine(c: { last_seen_at: string; app_version: string } | null) {
+function computerLine(c: RestaurantRow['computer']) {
   if (!c) return { online: false, text: 'Computer never reported' };
   const mins = Math.round((Date.now() - Date.parse(c.last_seen_at)) / 60000);
   if (mins < 5) return { online: true, text: `Computer on${c.app_version ? ` · v${c.app_version}` : ''}` };
@@ -113,7 +113,17 @@ function Row({ r, onResult }: { r: RestaurantRow; onResult: (r: ActionResult) =>
       <td data-label="Service">
         <Badge tone={r.status === 'active' ? 'ok' : flagged ? 'danger' : 'warn'}>{r.status === 'active' ? 'Active' : 'Suspended'}</Badge>
         <div className="sub">{flagged ? 'Revoked: possible abuse' : r.suspension_reason ? REASONS[r.suspension_reason] : ''}</div>
-        {(() => { const c = computerLine(r.computer); return <div className={`sub${!c.online && r.status === 'active' && r.computer ? ' text-warn' : ''}`} suppressHydrationWarning>{c.text}</div>; })()}
+        {(() => {
+          const c = computerLine(r.computer);
+          // Only while the computer is on: a remote address changes when its tunnel restarts.
+          const url = c.online && r.computer?.dashboard_url?.startsWith('https://') ? `${r.computer.dashboard_url}/restaurant` : null;
+          return (
+            <div className={`sub${!c.online && r.status === 'active' && r.computer ? ' text-warn' : ''}`} suppressHydrationWarning>
+              {c.text}
+              {url && <> · <a href={url} target="_blank" rel="noopener noreferrer">Open dashboard</a></>}
+            </div>
+          );
+        })()}
       </td>
       <td data-label="Rate limit">
         {/* At the limit voice is only slowed down until the window resets; 3x the limit flags for abuse. */}

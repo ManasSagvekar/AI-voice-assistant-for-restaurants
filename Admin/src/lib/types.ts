@@ -29,7 +29,8 @@ export const RESTAURANT_COLUMNS = 'id,name,username,email,staff_pin,status,suspe
 export interface RestaurantRow extends Restaurant {
   requests_24h: number;
   // From device_heartbeats; null when its computer has never reported (or the migration isn't applied).
-  computer: { last_seen_at: string; app_version: string } | null;
+  // dashboard_url: the restaurant's staff dashboard away from the restaurant, when its computer has remote access on.
+  computer: { last_seen_at: string; app_version: string; dashboard_url: string | null } | null;
 }
 
 // usage_warning: 80% of the voice limit; rate_limit: limit reached, voice slowed; abuse: 3x the

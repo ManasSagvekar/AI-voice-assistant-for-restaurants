@@ -17,6 +17,7 @@ import { createWhisper } from './whisper.js';
 import { createVoicebox } from './voicebox.js';
 import { createLicense } from './license.js';
 import { createBackups } from './backup.js';
+import { createRemote } from './remote.js';
 import { validateCall, CATEGORIES, ALLERGEN_KEYS, MODIFIERS, UNDO_MS, RATE_LIMIT, CURRENCIES, setMenuMeta, fmt, hasSizes, sizeId, modifierSettings, describeSplit } from '../shared/engine.js';
 import { createPhotos } from './photos.js';
 import { createPrinters } from './printer.js';
@@ -138,6 +139,7 @@ function useRestaurantData(id) {
 // Suspending, flagging or an unpaid plan closes every staff session and live screen at once.
 const license = createLicense(deviceStore, {
   url: process.env.SUPABASE_URL, anonKey: process.env.SUPABASE_ANON_KEY, name: process.env.RESTAURANT_NAME || 'Restaurant', adminUrl: process.env.ADMIN_URL, version: APP_VERSION,
+  dashboardUrl: () => remote.url(), // the remote dashboard's address, for the Admin portal's link
   onRestaurant: (id) => useRestaurantData(id),
   onBlock: (s) => {
     store.dropAllSessions();
@@ -198,12 +200,14 @@ const staffOf = (req) => { const t = cookies(req).flv_staff; return t ? store.se
 // The client's address. Behind the root `npm run dev` proxy every request arrives from 127.0.0.1, so
 // X-Forwarded-For is believed only from a loopback peer (anyone else could forge it).
 const LOOPBACK = /^(127\.|::1$|::ffff:127\.)/;
+// Through the remote entrance (server/remote.js), Cloudflare names the visitor, and nobody counts as this computer.
 const clientIp = (req) => {
+  if (req.remote) return 'remote:' + (String(req.headers['cf-connecting-ip'] || '').trim().slice(0, 64) || 'unknown');
   const peer = req.socket.remoteAddress || '';
   const forwarded = LOOPBACK.test(peer) && req.headers['x-forwarded-for'];
   return forwarded ? String(forwarded).split(',').pop().trim() : peer;
 };
-const isThisComputer = (req) => LOOPBACK.test(clientIp(req));
+const isThisComputer = (req) => !req.remote && LOOPBACK.test(clientIp(req));
 // At most `max` events per key per window; returns the seconds to wait, or 0. Old keys are dropped so
 // the map can't grow forever.
 function limiter(max, windowMs = 60000) {
@@ -378,7 +382,7 @@ async function readAudio(req, maxBytes) {
 const decoded = (v) => { try { return decodeURIComponent(v); } catch { return ''; } };
 const cookies = (req) => Object.fromEntries((req.headers.cookie || '').split(';').map((c) => c.trim().split('=')).filter((p) => p[0]).map(([k, ...v]) => [k, decoded(v.join('='))]));
 const isStaff = (req) => !!staffOf(req);
-const isSecure = (req) => !!req.socket.encrypted || (LOOPBACK.test(req.socket.remoteAddress || '') && req.headers['x-forwarded-proto'] === 'https');
+const isSecure = (req) => !!req.remote || !!req.socket.encrypted || (LOOPBACK.test(req.socket.remoteAddress || '') && req.headers['x-forwarded-proto'] === 'https');
 const secureCookie = (req) => (isSecure(req) ? '; Secure' : '');
 // Which table this device holds. Staff may open any table's screen without holding it.
 const TABLE_TOKEN_TTL = 365 * 864e5;
@@ -399,6 +403,7 @@ const mayUseTable = (req, table) => {
 const OWN_HOSTS = new Set(['localhost', '::1', os.hostname().toLowerCase(), new URL(PUBLIC_URL).hostname.toLowerCase(), ...(process.env.ALLOWED_HOSTS || '').split(',').map((h) => h.trim().toLowerCase()).filter(Boolean)]);
 const PRIVATE_IP = /^(127\.|10\.|192\.168\.|169\.254\.|172\.(1[6-9]|2\d|3[01])\.)(\d{1,3}\.)*\d{1,3}$/;
 function hostAllowed(req) {
+  if (req.remote) return !!remote.host() && String(req.headers.host || '').toLowerCase() === remote.host();
   const host = String(req.headers.host || '').toLowerCase().replace(/:\d+$/, '').replace(/^\[|\]$/g, '');
   return OWN_HOSTS.has(host) || PRIVATE_IP.test(host) || host.endsWith('.local');
 }
@@ -584,12 +589,31 @@ async function countVoice(req, res, kind) {
   return true;
 }
 
+// What the remote entrance (server/remote.js) serves: the staff dashboard and its API, and a table's screen
+// only to signed-in staff. Guests' tables, tablet setup, and connecting or disconnecting the restaurant stay
+// on the restaurant's own network.
+function remoteRoute(req, p, method) {
+  if (method === 'GET' && p === '/') return 'home';
+  if (p === '/api/admin/connect' || p === '/api/admin/disconnect') return 'local';
+  if (/^\/(restaurant|kitchen|floor|admin)\/?$/.test(p) || p.startsWith('/assets/') || p.startsWith('/media/')) return 'ok';
+  if (p === '/api/config' || p === '/api/voice' || p.startsWith('/api/admin/')) return 'ok';
+  if ((/^\/table\/\d{1,2}\/?$/.test(p) || p.startsWith('/api/tables/')) && isStaff(req)) return 'ok';
+  return 'no';
+}
+
 // ---------- routes ----------
 async function route(req, res) {
   const url = new URL(req.url, 'http://local');
   const p = url.pathname;
   const method = req.method;
   let r;
+
+  if (req.remote) {
+    const where = remoteRoute(req, p, method);
+    if (where === 'home') return redirect(res, 302, '/restaurant');
+    if (where === 'local') return send(res, 403, { error: 'Connect or disconnect the restaurant on the restaurant computer itself.' });
+    if (where === 'no') return send(res, 404, { error: 'Not found' });
+  }
 
   // Everything except the setup page, which a tablet needs before it trusts the certificate.
   const setupPage = p === '/tablet-setup' || p === '/tablet-ca.crt';
@@ -1103,6 +1127,8 @@ const handler = async (req, res) => {
 const LIMITS = { headersTimeout: 10000, requestTimeout: 15000, keepAliveTimeout: 5000, connectionsCheckingInterval: 3000 };
 export const server = http.createServer(LIMITS, handler);
 server.maxConnections = 2000;
+// The staff dashboard away from the restaurant, through a Cloudflare tunnel (REMOTE_ACCESS=on).
+const remote = createRemote({ handler, limits: LIMITS, onUrl: () => license.beatSoon() });
 // Tablets on the network come in here. It listens on every interface even when HOST keeps plain HTTP
 // on this computer, and carries on without HTTPS if the port is taken.
 function startHttps() {
@@ -1128,6 +1154,7 @@ server.listen(PORT, process.env.HOST || undefined, () => {
   console.log(`  Licence:           ${license.licensed ? license.status().state : 'standalone (no SUPABASE_URL)'}`);
   console.log(`  Backups:           ${backups.status().dir}${process.env.BACKUP_COPY_DIR ? ' + ' + process.env.BACKUP_COPY_DIR : ''}`);
   startHttps();
+  remote.start();
   backups.start();
   whisper.start();
   voicebox.start();

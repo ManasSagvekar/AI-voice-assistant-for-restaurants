@@ -27,17 +27,19 @@ export const dynamic = 'force-dynamic';
 export default async function Dashboard() {
   const user = await requireAdmin();
   const db = supabaseAdmin();
-  const [notices, restaurants, usage, alerts, beats] = await Promise.all([
+  const [notices, restaurants, usage, alerts, beatsWithUrl] = await Promise.all([
     securityNotices(db),
     db.from('restaurants').select(COLUMNS).order('created_at', { ascending: false }),
     db.from('usage_last_24h').select('restaurant_id,requests'),
     db.from('admin_alerts').select('id,restaurant_id,kind,message,created_at').is('resolved_at', null).order('created_at', { ascending: false }).limit(20),
-    db.from('device_heartbeats').select('restaurant_id,last_seen_at,app_version'), // missing until its migration is applied
+    db.from('device_heartbeats').select('restaurant_id,last_seen_at,app_version,dashboard_url'), // missing until its migrations are applied
   ]);
+  // Before 20261227100000_remote_dashboard.sql there is no dashboard_url: show the rest without it.
+  const beats = beatsWithUrl.error ? await db.from('device_heartbeats').select('restaurant_id,last_seen_at,app_version') : beatsWithUrl;
   if (restaurants.error) throw new Error(`Could not load restaurants: ${restaurants.error.message}`);
 
   const requests = new Map((usage.data ?? []).map((u) => [u.restaurant_id as string, u.requests as number]));
-  const seen = new Map((beats.error ? [] : beats.data ?? []).map((b) => [b.restaurant_id as string, { last_seen_at: b.last_seen_at as string, app_version: b.app_version as string }]));
+  const seen = new Map((beats.error ? [] : beats.data ?? []).map((b) => [b.restaurant_id as string, { last_seen_at: b.last_seen_at as string, app_version: b.app_version as string, dashboard_url: ('dashboard_url' in b ? b.dashboard_url as string | null : null) }]));
   const rows: RestaurantRow[] = (restaurants.data as Restaurant[]).map((r) => ({ ...r, requests_24h: requests.get(r.id) ?? 0, computer: seen.get(r.id) ?? null }));
   const names = new Map(rows.map((r) => [r.id, r.name]));
   const open = ((alerts.data ?? []) as Alert[]).map((a) => ({ ...a, restaurant: names.get(a.restaurant_id) ?? 'Unknown restaurant' }));

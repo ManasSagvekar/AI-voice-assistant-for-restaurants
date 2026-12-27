@@ -47,6 +47,8 @@ Then open `http://localhost:3000`. If you don't set `STAFF_PIN`, the server make
 | `SUPABASE_URL`, `SUPABASE_ANON_KEY` | unset | Turns on the restaurant licence (below). Anon key only |
 | `ADMIN_URL` | unset | The Admin app's address ending in `/admin`. Computers then sign in through it, so the public email lookup can be closed |
 | `UPDATE_HOUR`, `LOG_DIR` | `4`, `data/logs` | For `npm run supervise`: the hour (local time) the nightly update starts trying, or `off`; and where the daily server logs go |
+| `REMOTE_ACCESS` | off | `on` opens the staff dashboard away from the restaurant through a Cloudflare tunnel (see [Opening the dashboard away from the restaurant](#opening-the-dashboard-away-from-the-restaurant)) |
+| `REMOTE_PORT`, `REMOTE_URL`, `REMOTE_TUNNEL_TOKEN`, `CLOUDFLARED` | `3002`, none, none, found | The remote entrance's local port; for a fixed address, the named tunnel's https address and its token from Cloudflare; where `cloudflared` is, if not in the usual place |
 | `ASSISTANT_AI` | on | `off` keeps speech understanding on this computer (built-in matcher only), even when the Admin app has Claude set up |
 | `BACKUP_DIR` | `data/backups` | Where nightly database copies go |
 | `BACKUP_COPY_DIR` | unset | A second place for each copy, such as a USB drive or a synced cloud folder |
@@ -84,6 +86,18 @@ It installs Node.js, Git and Python with winget if they're missing, installs and
 At sign-in, Windows runs `npm run supervise` (Task Scheduler, **Crisp restaurant server**). It starts the server and starts it again if it stops (waiting longer after repeated quick crashes, up to a minute), and writes what the server prints to `data/logs/server-<date>.log`, keeping 14 days. Every night from 04:00 (`UPDATE_HOUR`), at the first moment no table has an open order, it fetches the latest version with git, installs and builds it, runs the tests, and restarts. If any step fails it puts back the version that was running. A copy with hand-edited files isn't updated. `npm run update` does the same update on demand while the server is stopped.
 
 While the computer is connected to a restaurant, it reports to the Admin app every two minutes (needs the `20261227000000_device_heartbeat.sql` migration), so the Admin dashboard shows whether each restaurant's computer is on and which version it runs.
+
+### Opening the dashboard away from the restaurant
+
+With `REMOTE_ACCESS=on` (or `setup-windows.ps1 -RemoteAccess`), the owner can open the staff dashboard from home or a phone on mobile data. The computer runs Cloudflare's free tunnel program, `cloudflared` (`winget install Cloudflare.cloudflared`), which connects out to Cloudflare and gets a public https address. Nothing changes on the router and no port is opened. The address is printed at startup (`Remote dashboard: https://….trycloudflare.com/restaurant`), and with the `20261227100000_remote_dashboard.sql` migration the Admin portal shows it as **Open dashboard** next to that restaurant's computer.
+
+Without a Cloudflare account the address is random and changes whenever the tunnel restarts; the portal always shows the current one. For a fixed address, put a domain on Cloudflare, create a tunnel there that points at `http://127.0.0.1:3002`, and set `REMOTE_TUNNEL_TOKEN` and `REMOTE_URL`.
+
+The remote address is a separate, locked-down entrance (`server/remote.js`), not the tablets' one:
+- It serves only the staff dashboard, kitchen and floor views and their API. Guests' tables, tablet setup, and connecting or disconnecting the restaurant answer only on the restaurant's own network. Signed-in staff can still open a table's screen.
+- Nobody coming through it counts as "this computer", so every per-device limit applies. Wrong PINs are limited per visitor's address (as Cloudflare reports it) and across all visitors, as on the network.
+- It answers only requests for the tunnel's own address, and its sign-in cookie is https-only.
+- Anyone who has the address and a staff PIN can sign in, as at the restaurant. Give PINs only to staff, and switch off a PIN when someone leaves.
 
 What to buy is in [`../docs/hardware.md`](../docs/hardware.md), and what to test before opening in [`../docs/real-world-test-plan.md`](../docs/real-world-test-plan.md).
 
@@ -217,6 +231,7 @@ Two separate front-end apps share one backend:
 - `server/health.js`: the Health tab's cards (licence, and whether Claude or the built-in matcher understands speech)
 - `scripts/loadtest.mjs`: the load test
 - `scripts/supervise.mjs`, `scripts/setup-windows.ps1`: keeping the server running and updated on a restaurant computer, and setting one up
+- `server/remote.js`: the remote entrance to the staff dashboard and the Cloudflare tunnel behind it
 - `server/brain.js`: asks the Admin app (and through it, Claude) what a guest meant, with the built-in matcher as the fallback
 - `server/printer.js`: kitchen tickets, bills and reports for network receipt printers (ESC/POS)
 - `server/tls.js`: the local certificates behind HTTPS for tablets
